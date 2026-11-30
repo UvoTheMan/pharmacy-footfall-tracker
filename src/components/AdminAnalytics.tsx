@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { BarChart3, CalendarDays, Clock3, FileDown, Files, GitCompare, RefreshCw, Search, TrendingUp, Users } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import "./AdminAnalytics.css";
+import AnalyticsPieChart from "./AnalyticsPieChart";
 
 const GO_LIVE_DATE = "2026-10-14";
 const MIN_BRANCH_SAMPLE = 30;
@@ -233,7 +234,7 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
     return { ...item, delta, change, baselineAvailable, partialBaseline };
   });
   const hourlyAnalysis = useMemo(() => {
-    const hours = Array.from({ length: 24 }, (_, hour) => ({ hour, label: new Intl.DateTimeFormat("en-NG", { timeZone: "Africa/Lagos", hour: "numeric", hour12: true }).format(new Date(Date.UTC(2026, 0, 1, hour - 1))), total: 0 }));
+    const hours = Array.from({ length: 24 }, (_, hour) => ({ hour, label: new Intl.DateTimeFormat("en-NG", { timeZone: "Africa/Lagos", hour: "numeric", hour12: true }).format(new Date(Date.UTC(2026, 0, 1, hour - 1))), total: 0, purchases: 0, noPurchase: 0 }));
     let batchExcluded = 0;
     let beforeOpeningExcluded = 0;
     let invalidTimestampExcluded = 0;
@@ -246,6 +247,8 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
       const openingHour = weekday === "Sun" ? 14 : 8;
       if (hour < openingHour) { beforeOpeningExcluded += 1; return; }
       hours[hour].total += 1;
+      if (visit.outcome === "purchased") hours[hour].purchases += 1;
+      else hours[hour].noPurchase += 1;
     });
     return { hours, batchExcluded, beforeOpeningExcluded, invalidTimestampExcluded };
   }, [analysisVisits]);
@@ -576,13 +579,7 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
             <section hidden={!isVisible("outcomes")} className="analytics-subpanel analytics-chart-card">
               <h3><BarChart3 size={16} /> Outcome distribution</h3>
               <p className="analytics-help">How recorded visits ended during this period.</p>
-              <div className="analytics-outcome-total"><strong>{analysisVisits.length.toLocaleString()}</strong><span>total visits</span></div>
-              <div className="analytics-outcome-bar" role="img" aria-label={outcomeStats.map((item) => `${item.label}: ${item.count}`).join(", ")}>
-                {outcomeStats.filter((item) => item.count > 0).map((item) => <span key={item.label} style={{ width: `${item.count / Math.max(1, analysisVisits.length) * 100}%`, background: item.color }} />)}
-              </div>
-              <div className="analytics-legend">
-                {outcomeStats.map((item) => <div key={item.label}><span className="analytics-legend-dot" style={{ background: item.color }} /><span>{item.label}</span><strong>{item.count.toLocaleString()}</strong><small>{percent(item.count, analysisVisits.length)}%</small></div>)}
-              </div>
+              <AnalyticsPieChart data={outcomeStats.map((item) => ({ label: item.label, count: item.count, color: item.color }))} variant="donut" centerValue={analysisVisits.length.toLocaleString()} centerLabel="Total visits" />
               <p className="analytics-help">Purchase conversion is purchases divided by all visits. Every visit has one of two outcomes: purchase or no purchase.</p>
             </section>
             <section hidden={!isVisible("weekday")} className="analytics-subpanel analytics-chart-card">
@@ -786,7 +783,7 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
               </label>
               <div className="analytics-hour-chart-scroll"><div className="analytics-hour-chart" role="group" aria-label="Individual record-entry counts by hour in Lagos time" style={{ gridTemplateColumns: `repeat(${Math.max(1, visibleBusyHourStats.length)}, minmax(36px, 1fr))`, minWidth: `${Math.max(1, visibleBusyHourStats.length) * 36}px` }}>
                 {visibleBusyHourStats.map((hour) => <div className="analytics-hour" key={hour.hour} title={hour.label + ": " + hour.total + " visits"}>
-                  <strong>{hour.total.toLocaleString()}</strong><span className="analytics-hour-track"><i style={{ height: (hour.total ? Math.max(5, hour.total / maxHour * 100) : 2) + "%" }} /></span><small>{hour.label.replace(" am","a").replace(" pm","p")}</small>
+                  <strong>{hour.total.toLocaleString()}</strong><span className="analytics-hour-track"><i style={{ height: (hour.total ? Math.max(5, hour.total / maxHour * 100) : 2) + "%" }} /></span><small>{hour.label.replace(" am","a").replace(" pm","p")}</small><small className="analytics-hour-conversion">{hour.total ? percent(hour.purchases, hour.total) + "% buy" : "—"}</small>
                 </div>)}
                 {visibleBusyHourStats.length === 0 && <p className="corrections-empty">No hours reached this minimum in the selected period.</p>}
               </div></div>
@@ -822,6 +819,12 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
           <section hidden={!isVisible("reason-breakdown")} className="analytics-subpanel analytics-reasons-panel">
             <h3><BarChart3 size={16} /> Operational action groups</h3>
             <p className="analytics-help">Groups are based on the saved no-purchase reason. Rates below use all visits in the selected scope as the denominator.</p>
+            <AnalyticsPieChart
+              data={reasonGroupStats.map((group, index) => ({ label: group.label, count: group.count, color: ["#23875b", "#e27b48", "#7b83d8", "#87938a"][index] }))}
+              variant="donut"
+              centerValue={noPurchase.toLocaleString()}
+              centerLabel="No-purchase"
+            />
             <div className="analytics-action-group-grid">
               {reasonGroupStats.map((group) => <article className="analytics-action-group" key={group.id}>
                 <div className="analytics-row-label"><strong>{group.label}</strong><span>{group.count} · {group.shareOfNoPurchase}% of no-purchase visits</span></div>
