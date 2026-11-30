@@ -466,8 +466,10 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
       line("Days with visits", String(activeDays.length)); }
       if (isVisible("hourly")) {
         section("Busy hours · Lagos time");
-        bars(busyHourStats.filter(hour => hour.total > 0).map(hour => ({label:hour.label,value:hour.total,color:[226,123,72]})));
+        bars(busyHourStats.filter(hour => hour.total > 0).map(hour => ({label:hour.label + " · " + percent(hour.purchases, hour.total) + "% purchase conversion",value:hour.total,color:[226,123,72]})));
         line("Peak hour", peakHour ? peakHour.label + " · " + peakHour.total + " visits" : "No timestamped visits");
+        line("Highest hourly conversion", [...busyHourStats].filter(hour => hour.total > 0).sort((a, b) => percent(b.purchases, b.total) - percent(a.purchases, a.total))[0]?.label ?? "No data");
+        line("Hourly interpretation", "Conversion is based on record-entry hour, not customer arrival time. Treat small hourly samples cautiously.");
       }
     }
     if (fullReport || activeTab === "reasons") {
