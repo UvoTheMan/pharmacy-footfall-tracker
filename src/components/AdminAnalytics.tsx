@@ -72,7 +72,7 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
     overview: [
       { id: "kpi-unavailable", label: "Unavailable-item requests" }, { id: "outcomes", label: "Outcome distribution chart" },
       { id: "weekday", label: "Visits by weekday" }, { id: "branch-snapshot", label: "Branch snapshot" },
-      { id: "insights", label: "Quick insights" },
+      { id: "insights", label: "Quick insights" }, { id: "sales-opportunities", label: "Sales opportunity signals" },
     ],
     branches: [
       { id: "branch-kpis", label: "Branch summary metrics" }, { id: "branch-performance", label: "Branch performance breakdown" },
@@ -304,6 +304,29 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
   const priceRelatedNoPurchase = reasonStats.find((item) => item.reason === "Price too high")?.count ?? 0;
   const stockRelatedNoPurchaseRate = percent(stockRelatedNoPurchase, analysisVisits.length);
   const priceRelatedNoPurchaseRate = percent(priceRelatedNoPurchase, analysisVisits.length);
+  const partialPurchaseStockGaps = analysisVisits.filter((visit) => visit.outcome === "purchased" && visit.unavailable_item_requested).length;
+  const customerIntentNoPurchase = noPurchaseVisits.filter((visit) => ["Only enquiring", "Will buy later", "Customer changed mind"].includes(visit.reason ?? "")).length;
+  const salesOpportunitySignals = [
+    { id: "stock", label: "No-purchase visits linked to stock", count: stockRelatedNoPurchase, denominator: noPurchaseVisits.length, description: "Customers left without purchasing because an item or preferred brand was unavailable.", action: "Review repeated unavailable-item reports and check whether suitable alternatives were offered." },
+    { id: "price", label: "No-purchase visits linked to price", count: priceRelatedNoPurchase, denominator: noPurchaseVisits.length, description: "Customers selected Price too high as their reason for not purchasing.", action: "Review lower-cost alternatives and the products most often associated with price concerns." },
+    { id: "partial", label: "Purchases with a stock gap", count: partialPurchaseStockGaps, denominator: purchases, description: "A purchase was recorded, but the visit was also flagged because at least one requested item was unavailable.", action: "Review these visits as possible incomplete baskets. Footlytics does not record the value of the missing items." },
+    { id: "intent", label: "No-purchase visits linked to customer intent", count: customerIntentNoPurchase, denominator: noPurchaseVisits.length, description: "Customers were enquiring, planned to buy later, or changed their minds.", action: "Review counselling, product information and follow-up opportunities without assuming these visits will convert later." },
+  ];
+  const salesOpportunityInsights = analysisVisits.length === 0
+    ? ["No visits were recorded in this period and branch scope, so sales opportunity signals cannot be calculated."]
+    : [
+        stockRelatedNoPurchase > priceRelatedNoPurchase
+          ? "Stock availability is the larger recorded barrier in this period. Prioritise checking repeated unavailable-item reports before making purchasing decisions."
+          : priceRelatedNoPurchase > stockRelatedNoPurchase
+            ? "Price is the larger of the two measured stock and price barriers in this period. Review alternatives and price concerns before changing stock priorities."
+            : "The recorded stock and price barriers are equal or absent in this period. Review the individual reason counts before choosing an action.",
+        partialPurchaseStockGaps > 0
+          ? partialPurchaseStockGaps + " completed purchases were also flagged for unavailable items. These may represent incomplete baskets, but Footlytics cannot estimate their missing value."
+          : "No purchases in this period were flagged with an unavailable-item gap.",
+        missingReasonCount > 0
+          ? missingReasonCount + " no-purchase visits have no recorded reason. Improving reason capture will make opportunity analysis more useful."
+          : "Every no-purchase visit in this period has a recorded reason."
+      ];
 
   const branchRecordingStats = useMemo(() => {
     const completedEndDate = analysisEndDate < today ? analysisEndDate : shiftDate(today, -1);
@@ -500,6 +523,14 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
       if (isVisible("weekday")) { section("Average visits by weekday"); bars(weekdayStats.map(day => ({label:day.label + " · " + day.occurrences + " days",value:Number(day.average.toFixed(1))}))); }
       if (isVisible("branch-snapshot")) { section("Branch snapshot"); bars(branchStats.map(item => ({label:item.name + " · " + item.conversion + "% conversion",value:item.total}))); }
       if (isVisible("insights")) { section("Quick insights"); line("Purchase conversion", conversion + "%"); line("No-purchase rate", noPurchaseRate + "%"); line("No-purchase share of all visits", noPurchaseShare + "%"); }
+      if (isVisible("sales-opportunities")) {
+        section("Sales opportunity signals");
+        line("Stock-related no-purchase visits", stockRelatedNoPurchase + " / " + noPurchaseVisits.length);
+        line("Price-related no-purchase visits", priceRelatedNoPurchase + " / " + noPurchaseVisits.length);
+        line("Purchases with a stock gap", partialPurchaseStockGaps + " / " + purchases);
+        line("Customer-intent no-purchase visits", customerIntentNoPurchase + " / " + noPurchaseVisits.length);
+        section("Opportunity interpretation"); salesOpportunityInsights.forEach(note);
+      }
       if (topBranch) line("Highest branch conversion", topBranch.name + " · " + topBranch.conversion + "%");
       section("Data-driven interpretation"); overviewDynamicInsights.forEach(note);
     }
@@ -668,6 +699,20 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
       {activeTab === "overview" && (
         <div className="analytics-tab-content">
           <section className="analytics-subpanel analytics-dynamic-insights"><h3>What the data suggests</h3><p className="analytics-help">These observations update with the selected dates, branch and saved visit records.</p><ul className="analytics-insight-list">{overviewDynamicInsights.map((insight, index) => <li key={index}>{insight}</li>)}</ul></section>
+          <section hidden={!isVisible("sales-opportunities")} className="analytics-subpanel analytics-sales-opportunities">
+            <h3><TrendingUp size={16} /> Sales opportunity signals</h3>
+            <p className="analytics-help">These are signals from recorded visits, not revenue or confirmed lost-sales values. Counts update with the selected dates and branch.</p>
+            <div className="analytics-sales-opportunity-grid">
+              {salesOpportunitySignals.map((signal) => <article className="analytics-sales-opportunity-card" key={signal.id}>
+                <span>{signal.label}</span>
+                <strong>{signal.count.toLocaleString()}</strong>
+                <small>{signal.denominator ? String(percent(signal.count, signal.denominator)) + "% of " + signal.denominator.toLocaleString() + (signal.id === "partial" ? " purchases" : " no-purchase visits") : "No denominator records in this period"}</small>
+                <p>{signal.description}</p>
+                <small className="analytics-sales-action">{signal.action}</small>
+              </article>)}
+            </div>
+            <ul className="analytics-insight-list">{salesOpportunityInsights.map((insight, index) => <li key={index}>{insight}</li>)}</ul>
+          </section>
           {isVisible("kpi-unavailable") && <div className="history-summary analytics-kpis analytics-optional-kpi">
             <div><strong>{unavailableRequests.toLocaleString()}</strong><span>Unavailable-item requests</span></div>
           </div>}
