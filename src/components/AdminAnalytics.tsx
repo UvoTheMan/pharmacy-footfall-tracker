@@ -352,6 +352,34 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
   const lowestConversionBranch = [...branchStats].filter((item) => item.resolved >= MIN_BRANCH_SAMPLE).sort((a, b) => a.conversion - b.conversion)[0];
   const mostNoPurchaseBranch = [...branchStats].filter((item) => item.noPurchase > 0).sort((a, b) => b.noPurchase - a.noPurchase)[0];
   const mostUnavailableBranch = [...branchStats].filter((item) => item.unavailable > 0).sort((a, b) => b.unavailable - a.unavailable)[0];
+  const overviewDynamicInsights = analysisVisits.length === 0
+    ? ["No visits were recorded in this date range and branch scope, so there is no performance pattern to interpret yet."]
+    : [
+        noPurchase > 0 ? noPurchase + " of " + analysisVisits.length + " visits (" + noPurchaseRate + "%) ended without a purchase. Review the leading no-purchase reasons to identify the most useful operational action." : "Every recorded visit resulted in a purchase during this period. Keep monitoring as more visits are recorded.",
+        topBranch && selectedBranchId === "all" ? topBranch.name + " has the highest conversion at " + topBranch.conversion + "% from " + topBranch.resolved + " visits. This meets the current " + MIN_BRANCH_SAMPLE + "-visit comparison threshold." : selectedBranchId === "all" ? "No branch has reached the current " + MIN_BRANCH_SAMPLE + "-visit threshold, so a reliable conversion leader cannot be identified yet." : "The selected branch recorded " + conversion + "% conversion from " + resolved + " visits."
+      ];
+  const branchDynamicInsights = branchStats.length === 0 || branchStats.every((item) => item.total === 0)
+    ? ["No branch visits were recorded in this reporting period, so branch performance cannot be compared."]
+    : [
+        busiestBranch ? busiestBranch.name + " recorded the most visits (" + busiestBranch.total + "). This shows where the highest recorded activity occurred, not necessarily which branch performed best." : "There is no branch activity to compare.",
+        lowestConversionBranch ? lowestConversionBranch.name + " has the lowest conversion among branches with at least " + MIN_BRANCH_SAMPLE + " visits (" + lowestConversionBranch.conversion + "%, n=" + lowestConversionBranch.resolved + "). Review its no-purchase reasons before deciding what action to take." : "No branch has enough visits to meet the " + MIN_BRANCH_SAMPLE + "-visit conversion comparison threshold. Treat branch conversion differences as preliminary.",
+        mostNoPurchaseBranch ? mostNoPurchaseBranch.name + " recorded the most no-purchase visits (" + mostNoPurchaseBranch.noPurchase + "). Check whether stock, pricing or customer-intent reasons explain this count." : "No no-purchase visits were recorded."
+      ];
+  const trendDynamicInsights = analysisVisits.length === 0
+    ? ["No visits were recorded in this reporting period, so there are no activity trends to interpret."]
+    : [
+        busiestDay ? busiestDay.date + " was the busiest completed recorded day with " + busiestDay.total + " visits. Compare this with other completed days when planning routine coverage." : "There are no completed days with recorded visits to identify a peak day.",
+        peakHour ? peakHour.label + " has the highest qualifying record-entry volume (" + peakHour.total + " visits). This reflects when staff saved records, not confirmed customer arrival time." : "No hour met the current minimum visit threshold, so an hourly peak cannot be identified.",
+        activeDays.length + " completed days had at least one recorded visit. The average of " + averageDailyFootfall.toFixed(1) + " visits is calculated across active recorded days only, so days with no records are not included."
+      ];
+  const missingReasonCount = reasonStats.find((item) => item.reason === "Not recorded")?.count ?? 0;
+  const reasonDynamicInsights = noPurchase === 0
+    ? ["No no-purchase visits were recorded in this period, so there are no lost-purchase reasons to analyse."]
+    : [
+        reasonStats[0] ? "The most common recorded reason was \"" + reasonStats[0].reason + "\" (" + reasonStats[0].count + " of " + noPurchase + " no-purchase visits, " + percent(reasonStats[0].count, noPurchase) + "%). Start by checking whether this issue can be reduced operationally." : "No reason categories were recorded, so the cause of no-purchase visits cannot be identified.",
+        stockRelatedNoPurchase + priceRelatedNoPurchase > 0 ? "Stock-related reasons account for " + stockRelatedNoPurchase + " visits (" + stockRelatedNoPurchaseRate + "% of all visits), while price-related reasons account for " + priceRelatedNoPurchase + " (" + priceRelatedNoPurchaseRate + "%). Compare these two areas when prioritising follow-up." : "No stock-related or price-related no-purchase reasons were recorded in this period.",
+        missingReasonCount > 0 ? missingReasonCount + " no-purchase visits have no saved reason. Improving reason capture would make the next analysis more useful." : "All no-purchase visits in this period have a saved reason."
+      ];
 
   const downloadAnalysisPdf = async (fullReport = false) => {
     const { jsPDF } = await import("jspdf");
@@ -436,6 +464,7 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
       if (isVisible("branch-snapshot")) { section("Branch snapshot"); bars(branchStats.map(item => ({label:item.name + " · " + item.conversion + "% conversion",value:item.total}))); }
       if (isVisible("insights")) { section("Quick insights"); line("Purchase conversion", conversion + "%"); line("No-purchase rate", noPurchaseRate + "%"); line("No-purchase share of all visits", noPurchaseShare + "%"); }
       if (topBranch) line("Highest branch conversion", topBranch.name + " · " + topBranch.conversion + "%");
+      section("Data-driven interpretation"); overviewDynamicInsights.forEach((insight, index) => line("Insight " + (index + 1), insight));
     }
     if (fullReport || activeTab === "branches") {
       chapter("02", "Branches", "A branch-by-branch comparison of footfall, purchase outcomes, conversion and recording coverage.");
@@ -455,6 +484,7 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
       }
       if (isVisible("branch-performance")) { section("Branch performance"); bars(branchStats.map(item => ({label:item.name + " · " + item.conversion + "% conversion",value:item.total}))); }
       if (isVisible("branch-performance")) branchStats.forEach(item => line(item.name + " · purchases / no purchase", item.purchases + " / " + item.noPurchase));
+       section("Data-driven interpretation"); branchDynamicInsights.forEach((insight, index) => line("Insight " + (index + 1), insight));
     }
     if (fullReport || activeTab === "trends") {
       chapter("03", "Trends", "Daily and weekday patterns, average activity and record-entry times across the selected reporting period.");
@@ -470,6 +500,7 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
         line("Peak hour", peakHour ? peakHour.label + " · " + peakHour.total + " visits" : "No timestamped visits");
         line("Highest hourly conversion", [...busyHourStats].filter(hour => hour.total > 0).sort((a, b) => percent(b.purchases, b.total) - percent(a.purchases, a.total))[0]?.label ?? "No data");
         line("Hourly interpretation", "Conversion is based on record-entry hour, not customer arrival time. Treat small hourly samples cautiously.");
+         section("Data-driven interpretation"); trendDynamicInsights.forEach((insight, index) => line("Insight " + (index + 1), insight));
       }
     }
     if (fullReport || activeTab === "reasons") {
@@ -486,6 +517,7 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
       if (isVisible("reason-breakdown")) bars(reasonStats.map((item,index) => ({label:item.reason + " · " + percent(item.count,noPurchase) + "%",value:item.count,color:colors[index % colors.length]})));
       if (isVisible("reason-branches")) section("Reasons by branch");
       if (isVisible("reason-branches")) reasonBranchStats.forEach(branch => { line(branch.name, branch.total + " no-purchase visits"); bars(branch.reasons.slice(0,5).map((item,index) => ({label:item.reason,value:item.count,color:colors[index % colors.length]}))); });
+       section("Data-driven interpretation"); reasonDynamicInsights.forEach((insight, index) => line("Insight " + (index + 1), insight));
     }
     const pages = doc.getNumberOfPages();
     for (let page = 1; page <= pages; page++) {
@@ -574,6 +606,7 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
 
       {activeTab === "overview" && (
         <div className="analytics-tab-content">
+          <section className="analytics-subpanel analytics-dynamic-insights"><h3>What the data suggests</h3><p className="analytics-help">These observations update with the selected dates, branch and saved visit records.</p><ul className="analytics-insight-list">{overviewDynamicInsights.map((insight, index) => <li key={index}>{insight}</li>)}</ul></section>
           {isVisible("kpi-unavailable") && <div className="history-summary analytics-kpis analytics-optional-kpi">
             <div><strong>{unavailableRequests.toLocaleString()}</strong><span>Unavailable-item requests</span></div>
           </div>}
@@ -631,6 +664,7 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
 
       {activeTab === "branches" && (
         <div className="analytics-tab-content">
+          <section className="analytics-subpanel analytics-dynamic-insights"><h3>What the data suggests</h3><p className="analytics-help">These observations update with the selected dates, branch and saved visit records.</p><ul className="analytics-insight-list">{branchDynamicInsights.map((insight, index) => <li key={index}>{insight}</li>)}</ul></section>
           <div hidden={!isVisible("branch-kpis")} className="history-summary analytics-kpis analytics-branch-summary">
             <div><strong>{branchStats.length}</strong><span>Branches included</span></div>
             <div><strong>{branchStats.filter((item) => item.total > 0).length}</strong><span>Branches with visits</span></div>
@@ -714,6 +748,7 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
 
       {activeTab === "trends" && (
         <div className="analytics-tab-content">
+          <section className="analytics-subpanel analytics-dynamic-insights"><h3>What the data suggests</h3><p className="analytics-help">These observations update with the selected dates, branch and saved visit records.</p><ul className="analytics-insight-list">{trendDynamicInsights.map((insight, index) => <li key={index}>{insight}</li>)}</ul></section>
           <section hidden={!isVisible("period-daily-chart")} className="analytics-subpanel analytics-wide-subpanel">
             <h3><TrendingUp size={16} /> Daily visits: current vs previous period</h3>
             <p className="analytics-help">Each pair compares the same position in two equal-length periods. Scroll horizontally on mobile for longer ranges.</p>
@@ -812,6 +847,7 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
 
       {activeTab === "reasons" && (
         <div className="analytics-tab-content">
+          <section className="analytics-subpanel analytics-dynamic-insights"><h3>What the data suggests</h3><p className="analytics-help">These observations update with the selected dates, branch and saved visit records.</p><ul className="analytics-insight-list">{reasonDynamicInsights.map((insight, index) => <li key={index}>{insight}</li>)}</ul></section>
           <div hidden={!isVisible("reason-kpis")} className="history-summary analytics-kpis analytics-reason-kpis">
             <div><strong>{noPurchase > 0 ? reasonStats.length : "—"}</strong><span>Recorded reason categories</span></div>
             <div><strong>{reasonStats[0]?.reason ?? (noPurchase > 0 ? "Not recorded" : "No data")}</strong><span>Most frequent reason</span><small>{reasonStats[0] ? reasonStats[0].count + " visits" : noPurchase > 0 ? "No reason values saved" : "No no-purchase visits"}</small></div>
