@@ -306,6 +306,7 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
   const priceRelatedNoPurchaseRate = percent(priceRelatedNoPurchase, analysisVisits.length);
   const partialPurchaseStockGaps = analysisVisits.filter((visit) => visit.outcome === "purchased" && visit.unavailable_item_requested).length;
   const customerIntentNoPurchase = noPurchaseVisits.filter((visit) => ["Only enquiring", "Will buy later", "Customer changed mind"].includes(visit.reason ?? "")).length;
+  const missingReasonCount = reasonStats.find((item) => item.reason === "Not recorded")?.count ?? 0;
   const salesOpportunitySignals = [
     { id: "stock", label: "No-purchase visits linked to stock", count: stockRelatedNoPurchase, denominator: noPurchaseVisits.length, description: "Customers left without purchasing because an item or preferred brand was unavailable.", action: "Review repeated unavailable-item reports and check whether suitable alternatives were offered." },
     { id: "price", label: "No-purchase visits linked to price", count: priceRelatedNoPurchase, denominator: noPurchaseVisits.length, description: "Customers selected Price too high as their reason for not purchasing.", action: "Review lower-cost alternatives and the products most often associated with price concerns." },
@@ -395,7 +396,6 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
         peakHour ? peakHour.label + " has the highest qualifying record-entry volume (" + peakHour.total + " visits). This reflects when staff saved records, not confirmed customer arrival time." : "No hour met the current minimum visit threshold, so an hourly peak cannot be identified.",
         activeDays.length + " completed days had at least one recorded visit. The average of " + averageDailyFootfall.toFixed(1) + " visits is calculated across active recorded days only, so days with no records are not included."
       ];
-  const missingReasonCount = reasonStats.find((item) => item.reason === "Not recorded")?.count ?? 0;
   const reasonDynamicInsights = noPurchase === 0
     ? ["No no-purchase visits were recorded in this period, so there are no lost-purchase reasons to analyse."]
     : [
