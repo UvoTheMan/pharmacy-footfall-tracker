@@ -261,3 +261,15 @@
 .analytics-pie-legend small{color:#849287;font-size:10px;text-align:right}
 .analytics-hour-conversion{color:#278052!important;font-weight:700}
 @media(max-width:520px){.analytics-pie-layout{grid-template-columns:1fr;gap:15px}.analytics-pie-chart{width:min(58vw,180px)}.analytics-pie-legend{width:100%}}
+
+
+/* Phase 5: footfall-only sales opportunity signals. */
+.analytics-sales-opportunities{margin:0 0 15px}
+.analytics-sales-opportunity-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0}
+.analytics-sales-opportunity-card{display:grid;align-content:start;gap:7px;min-width:0;padding:13px;border:1px solid #e4ece5;border-radius:11px;background:#fbfdfb}
+.analytics-sales-opportunity-card>span{color:#6e8073;font-size:10px;font-weight:750;line-height:1.4}
+.analytics-sales-opportunity-card>strong{color:#234c36;font-size:25px;line-height:1.1;font-variant-numeric:tabular-nums}
+.analytics-sales-opportunity-card>small{color:#7e8d82;font-size:10px;line-height:1.45}
+.analytics-sales-opportunity-card>p{margin:0;color:#53685a;font-size:11px;line-height:1.5}
+.analytics-sales-opportunity-card .analytics-sales-action{padding-top:7px;border-top:1px solid #e8eee8;color:#286746;font-weight:650}
+@media(max-width:600px){.analytics-sales-opportunity-grid{grid-template-columns:1fr}}
