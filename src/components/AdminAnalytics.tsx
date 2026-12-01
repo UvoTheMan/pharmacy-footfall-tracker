@@ -346,7 +346,7 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
     const branchNoPurchase = analysisVisits.filter((visit) => visit.branch_id === branch.id && visit.outcome === "not_purchased");
     const counts = new Map<string, number>();
     branchNoPurchase.forEach((visit) => {
-      const reason = visit.reason?.trim() || "Other / Unknown";
+      const reason = visit.reason?.trim() || "Not recorded";
       counts.set(reason, (counts.get(reason) ?? 0) + 1);
     });
     return { ...branch, total: branchNoPurchase.length, reasons: [...counts.entries()].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count) };
@@ -376,34 +376,125 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
   const lowestConversionBranch = [...branchStats].filter((item) => item.resolved >= MIN_BRANCH_SAMPLE).sort((a, b) => a.conversion - b.conversion)[0];
   const mostNoPurchaseBranch = [...branchStats].filter((item) => item.noPurchase > 0).sort((a, b) => b.noPurchase - a.noPurchase)[0];
   const mostUnavailableBranch = [...branchStats].filter((item) => item.unavailable > 0).sort((a, b) => b.unavailable - a.unavailable)[0];
+  const scopeLabel = selectedBranchId === "all"
+    ? "Across the selected branches"
+    : `At ${analysisBranches[0]?.name ?? "the selected branch"}`;
+  const branchReasonSummary = reasonBranchStats.map((branch) => {
+    const topReason = branch.reasons[0];
+    const stockCount = branch.reasons
+      .filter((item) => ["Item unavailable", "Preferred brand unavailable"].includes(item.reason))
+      .reduce((total, item) => total + item.count, 0);
+    const priceCount = branch.reasons.find((item) => item.reason === "Price too high")?.count ?? 0;
+    const intentCount = branch.reasons
+      .filter((item) => ["Only enquiring", "Will buy later", "Customer changed mind"].includes(item.reason))
+      .reduce((total, item) => total + item.count, 0);
+    const missingCount = branch.reasons.find((item) => item.reason === "Not recorded")?.count ?? 0;
+    return { ...branch, topReason, stockCount, priceCount, intentCount, missingCount };
+  });
+  const busiestDayBranchStats = busiestDay
+    ? analysisBranches.map((branch) => ({
+        ...branch,
+        total: analysisVisits.filter((visit) => visit.branch_id === branch.id && visit.visit_date === busiestDay.date).length,
+      })).filter((branch) => branch.total > 0).sort((a, b) => b.total - a.total)
+    : [];
+  const branchDailyPeaks = analysisBranches.map((branch) => {
+    const days = completedDailyStats.map((day) => ({
+      date: day.date,
+      total: analysisVisits.filter((visit) => visit.branch_id === branch.id && visit.visit_date === day.date).length,
+    })).filter((day) => day.total > 0).sort((a, b) => b.total - a.total);
+    return { ...branch, peakDay: days[0] };
+  }).filter((branch) => branch.peakDay);
+  const branchHourlyPeaks = analysisBranches.map((branch) => {
+    const counts = new Map<number, number>();
+    analysisVisits.filter((visit) => visit.branch_id === branch.id && !visit.batch_id).forEach((visit) => {
+      const timestamp = new Date(visit.recorded_at);
+      if (Number.isNaN(timestamp.getTime())) return;
+      const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Lagos", hour: "2-digit", hourCycle: "h23" }).format(timestamp));
+      const weekday = new Intl.DateTimeFormat("en-US", { timeZone: "Africa/Lagos", weekday: "short" }).format(timestamp);
+      if (hour < (weekday === "Sun" ? 14 : 8)) return;
+      counts.set(hour, (counts.get(hour) ?? 0) + 1);
+    });
+    const peak = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+    return { ...branch, peakHour: peak ? busyHourStats[peak[0]] : undefined, peakCount: peak?.[1] ?? 0 };
+  }).filter((branch) => branch.peakCount > 0);
   const overviewDynamicInsights = analysisVisits.length === 0
-    ? ["No visits were recorded in this date range and branch scope, so there is no performance pattern to interpret yet."]
+    ? ["No visits were recorded in this date range for the selected branch scope. There is not enough information to describe purchasing or customer activity yet."]
     : [
-        noPurchase > 0 ? noPurchase + " of " + analysisVisits.length + " visits (" + noPurchaseRate + "%) ended without a purchase. Review the leading no-purchase reasons to identify the most useful operational action." : "Every recorded visit resulted in a purchase during this period. Keep monitoring as more visits are recorded.",
-        topBranch && selectedBranchId === "all" ? topBranch.name + " has the highest conversion at " + topBranch.conversion + "% from " + topBranch.resolved + " visits. This meets the current " + MIN_BRANCH_SAMPLE + "-visit comparison threshold." : selectedBranchId === "all" ? "No branch has reached the current " + MIN_BRANCH_SAMPLE + "-visit threshold, so a reliable conversion leader cannot be identified yet." : "The selected branch recorded " + conversion + "% conversion from " + resolved + " visits."
+        `${scopeLabel}, ${noPurchase} out of ${analysisVisits.length} recorded visits ended without a purchase. That means ${noPurchaseRate}% of recorded visits did not result in a purchase. The branch-by-branch breakdown below shows where this happened most often.`,
+        ...(selectedBranchId === "all"
+          ? branchStats.filter((branch) => branch.total > 0).map((branch) => {
+              const reasons = branchReasonSummary.find((item) => item.id === branch.id);
+              const leadingReason = reasons?.topReason;
+              return `${branch.name}: ${branch.noPurchase} of ${branch.total} visits ended without a purchase. ${leadingReason ? `The most common recorded reason was ${leadingReason.reason.toLowerCase()}, reported ${leadingReason.count} times.` : "No reason was recorded for these visits."}`;
+            })
+          : (() => {
+              const branch = branchStats[0];
+              const reasons = branchReasonSummary.find((item) => item.id === branch?.id);
+              return branch ? [`${branch.name}: ${branch.purchases} of ${branch.total} visits resulted in purchases, while ${branch.noPurchase} ended without a purchase. ${reasons?.topReason ? `The most common reason customers gave was ${reasons.topReason.reason.toLowerCase()} (${reasons.topReason.count} visits).` : "There is no recorded reason to explain the no-purchase visits."}`] : [];
+            })()),
+        topBranch
+          ? `${topBranch.name} had the highest purchase rate among branches with at least ${MIN_BRANCH_SAMPLE} recorded visits. ${topBranch.purchases} of ${topBranch.resolved} visits resulted in purchases, giving a purchase rate of ${topBranch.conversion}%.`
+          : `No branch reached ${MIN_BRANCH_SAMPLE} recorded visits, so the report cannot confidently identify a branch with the strongest purchase rate.`
       ];
   const branchDynamicInsights = branchStats.length === 0 || branchStats.every((item) => item.total === 0)
-    ? ["No branch visits were recorded in this reporting period, so branch performance cannot be compared."]
-    : [
-        busiestBranch ? busiestBranch.name + " recorded the most visits (" + busiestBranch.total + "). This shows where the highest recorded activity occurred, not necessarily which branch performed best." : "There is no branch activity to compare.",
-        lowestConversionBranch ? lowestConversionBranch.name + " has the lowest conversion among branches with at least " + MIN_BRANCH_SAMPLE + " visits (" + lowestConversionBranch.conversion + "%, n=" + lowestConversionBranch.resolved + "). Review its no-purchase reasons before deciding what action to take." : "No branch has enough visits to meet the " + MIN_BRANCH_SAMPLE + "-visit conversion comparison threshold. Treat branch conversion differences as preliminary.",
-        mostNoPurchaseBranch ? mostNoPurchaseBranch.name + " recorded the most no-purchase visits (" + mostNoPurchaseBranch.noPurchase + "). Check whether stock, pricing or customer-intent reasons explain this count." : "No no-purchase visits were recorded."
-      ];
+    ? ["No visits were recorded at any branch in this reporting period. There is no branch activity to compare."]
+    : branchStats.filter((branch) => branch.total > 0).map((branch) => {
+        const reasons = branchReasonSummary.find((item) => item.id === branch.id);
+        const leadingReason = reasons?.topReason;
+        const conversionText = `${branch.purchases} of ${branch.total} visits resulted in purchases (${branch.conversion}%). ${branch.noPurchase} customers left without buying anything.`;
+        const reasonText = leadingReason
+          ? ` The most common reason given at ${branch.name} was ${leadingReason.reason.toLowerCase()}, recorded ${leadingReason.count} times out of ${branch.noPurchase} no-purchase visits.`
+          : " No no-purchase reasons were recorded for this branch.";
+        const action = reasons?.stockCount && reasons.stockCount >= (reasons?.priceCount ?? 0)
+          ? ` Management should first review the unavailable-item reports from ${branch.name} and check which requested items appear repeatedly.`
+          : reasons?.priceCount
+            ? ` Management should review the price concerns recorded at ${branch.name} and check whether suitable lower-cost alternatives are available.`
+            : leadingReason?.reason === "Not recorded"
+              ? ` Staff should record a reason whenever a customer leaves without buying, so management can identify the cause at ${branch.name}.`
+              : "";
+        return `${branch.name}: ${conversionText}${reasonText}${action}`;
+      });
+  if (branchStats.some((branch) => branch.total === 0)) {
+    branchDynamicInsights.push("Some branches had no recorded visits in this period. This may mean the branch was closed or that visits were not entered. The report cannot tell which explanation is correct.");
+  }
   const trendDynamicInsights = analysisVisits.length === 0
-    ? ["No visits were recorded in this reporting period, so there are no activity trends to interpret."]
+    ? ["No visits were recorded in this reporting period, so there are no daily or hourly activity patterns to explain."]
     : [
-        busiestDay ? busiestDay.date + " was the busiest completed recorded day with " + busiestDay.total + " visits. Compare this with other completed days when planning routine coverage." : "There are no completed days with recorded visits to identify a peak day.",
-        peakHour ? peakHour.label + " has the highest qualifying record-entry volume (" + peakHour.total + " visits). This reflects when staff saved records, not confirmed customer arrival time." : "No hour met the current minimum visit threshold, so an hourly peak cannot be identified.",
-        activeDays.length + " completed days had at least one recorded visit. The average of " + averageDailyFootfall.toFixed(1) + " visits is calculated across active recorded days only, so days with no records are not included."
+        busiestDay
+          ? `${busiestDay.date} was the busiest completed day, with ${busiestDay.total} visits recorded across the selected branch scope. ${busiestDayBranchStats.map((branch) => `${branch.name} recorded ${branch.total}`).join(", ")}. This shows when staff entered the most visit records, not necessarily when the most customers arrived.`
+          : "There are no completed days with recorded visits in this period, so a busiest day cannot be identified.",
+        peakHour
+          ? `${peakHour.label} was the busiest qualifying record-entry time, with ${peakHour.total} visits saved. ${branchHourlyPeaks.length ? branchHourlyPeaks.sort((a, b) => b.peakCount - a.peakCount).map((branch) => `${branch.name}: busiest at ${branch.peakHour?.label ?? "an unknown hour"} (${branch.peakCount} records)`).join(". ") : ""}. These are the times staff saved records, not confirmed customer arrival times.`
+          : "No qualifying record-entry hour had enough saved visits to identify a clear peak. Batch entries and records before opening are excluded from the hourly chart.",
+        `${activeDays.length} completed days had at least one recorded visit. Across those active days, the average was ${averageDailyFootfall.toFixed(1)} visits per day. Days with no records are excluded, so this average should not be read as the average for every calendar day.`,
+        ...(branchDailyPeaks.length > 1
+          ? branchDailyPeaks.map((branch) => `${branch.name}: the busiest completed day was ${branch.peakDay?.date}, when ${branch.peakDay?.total} visits were recorded.`)
+          : [])
       ];
   const reasonDynamicInsights = noPurchase === 0
-    ? ["No no-purchase visits were recorded in this period, so there are no lost-purchase reasons to analyse."]
+    ? ["No customers were recorded as leaving without a purchase in this period. There are no no-purchase reasons to investigate."]
     : [
-        reasonStats[0] ? "The most common recorded reason was \"" + reasonStats[0].reason + "\" (" + reasonStats[0].count + " of " + noPurchase + " no-purchase visits, " + percent(reasonStats[0].count, noPurchase) + "%). Start by checking whether this issue can be reduced operationally." : "No reason categories were recorded, so the cause of no-purchase visits cannot be identified.",
-        stockRelatedNoPurchase + priceRelatedNoPurchase > 0 ? "Stock-related reasons account for " + stockRelatedNoPurchase + " visits (" + stockRelatedNoPurchaseRate + "% of all visits), while price-related reasons account for " + priceRelatedNoPurchase + " (" + priceRelatedNoPurchaseRate + "%). Compare these two areas when prioritising follow-up." : "No stock-related or price-related no-purchase reasons were recorded in this period.",
-        missingReasonCount > 0 ? missingReasonCount + " no-purchase visits have no saved reason. Improving reason capture would make the next analysis more useful." : "All no-purchase visits in this period have a saved reason."
+        reasonStats[0]
+          ? `The most common reason customers left without buying was "${reasonStats[0].reason}". It was recorded ${reasonStats[0].count} times out of ${noPurchase} no-purchase visits (${percent(reasonStats[0].count, noPurchase)}%). This is the first issue management should review.`
+          : "No reasons were saved for the no-purchase visits, so the cause cannot be identified from Footlytics records.",
+        ...branchReasonSummary.filter((branch) => branch.total > 0).map((branch) => {
+          if (!branch.topReason) return `${branch.name}: customers left without buying, but no reason was recorded. Staff should select the reason at the time of entry so management can investigate.`;
+          const action = branch.stockCount > 0 && branch.stockCount >= branch.priceCount
+            ? `Review the unavailable-item reports from ${branch.name} and check which items are repeatedly requested.`
+            : branch.priceCount > 0
+              ? `Review the price concerns recorded at ${branch.name} and check whether suitable lower-cost alternatives are available.`
+              : branch.intentCount > 0
+                ? `Review how product information and counselling are provided at ${branch.name}. The records show customer enquiries or decisions to buy later, but do not show whether those customers returned.`
+                : `Review the recorded reasons at ${branch.name} and decide whether a change in the branch process could reduce them.`;
+          return `${branch.name}: ${branch.total} customers left without buying. The leading reason was ${branch.topReason.reason.toLowerCase()} (${branch.topReason.count} visits). ${action}`;
+        }),
+        stockRelatedNoPurchase + priceRelatedNoPurchase > 0
+          ? `Across the selected branches, ${stockRelatedNoPurchase} no-purchase visits were linked to unavailable items (${percent(stockRelatedNoPurchase, noPurchase)}% of no-purchase visits), while ${priceRelatedNoPurchase} were linked to price being too high (${percent(priceRelatedNoPurchase, noPurchase)}%). These figures show how often each issue was recorded, not the money lost.`
+          : "No unavailable-item or high-price reasons were recorded among no-purchase visits in this period.",
+        missingReasonCount > 0
+          ? `${missingReasonCount} no-purchase visits have no saved reason. This makes it harder to know why those customers did not buy. Staff should record the reason whenever possible.`
+          : "A reason was saved for every no-purchase visit in this period."
       ];
-
   const downloadAnalysisPdf = async (fullReport = false) => {
     const { jsPDF } = await import("jspdf");
     const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
