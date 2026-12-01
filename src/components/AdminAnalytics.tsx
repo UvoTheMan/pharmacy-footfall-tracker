@@ -570,7 +570,8 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
       }
       if (isVisible("reason-breakdown")) {
          section("Operational action groups");
-         pie(reasonGroupStats.map((group, index) => ({ label:group.label, value:group.count, color:[[35,135,91],[226,123,72],[123,131,216],[135,147,138]][index] })), noPurchase.toLocaleString(), "No-purchase");
+         const reasonPieColors: [number, number, number][] = [[35,135,91],[226,123,72],[123,131,216],[135,147,138]];
+         pie(reasonGroupStats.map((group, index) => ({ label:group.label, value:group.count, color:reasonPieColors[index] })), noPurchase.toLocaleString(), "No-purchase");
        }
        if (isVisible("reason-breakdown")) section("No-purchase reasons");
       const colors: [number,number,number][] = [[226,123,72],[123,131,216],[35,149,168],[200,94,145],[123,155,69],[186,138,56]];
