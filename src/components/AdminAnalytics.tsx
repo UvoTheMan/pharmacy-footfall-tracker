@@ -459,7 +459,6 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
         if (isVisible("kpi-conversion")) line("Purchase conversion", conversion + "%");
         if (isVisible("kpi-unavailable")) line("Unavailable-item requests", unavailableRequests.toLocaleString());
       }
-       section("Data-driven interpretation"); trendDynamicInsights.forEach((insight, index) => line("Insight " + (index + 1), insight));
       if (isVisible("outcomes")) { section("Outcome distribution"); bars([{label:"Purchased",value:purchases,color:[35,135,91]},{label:"No purchase",value:noPurchase,color:[226,123,72]}]); }
       if (isVisible("weekday")) { section("Average visits by weekday"); bars(weekdayStats.map(day => ({label:day.label + " · " + day.occurrences + " days",value:Number(day.average.toFixed(1))}))); }
       if (isVisible("branch-snapshot")) { section("Branch snapshot"); bars(branchStats.map(item => ({label:item.name + " · " + item.conversion + "% conversion",value:item.total}))); }
@@ -502,6 +501,7 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
         line("Highest hourly conversion", [...busyHourStats].filter(hour => hour.total > 0).sort((a, b) => percent(b.purchases, b.total) - percent(a.purchases, a.total))[0]?.label ?? "No data");
         line("Hourly interpretation", "Conversion is based on record-entry hour, not customer arrival time. Treat small hourly samples cautiously.");
       }
+       section("Data-driven interpretation"); trendDynamicInsights.forEach((insight, index) => line("Insight " + (index + 1), insight));
     }
     if (fullReport || activeTab === "reasons") {
       chapter("04", "Reasons", "The recorded reasons behind no-purchase visits, grouped into practical areas for pharmacy management action.");
