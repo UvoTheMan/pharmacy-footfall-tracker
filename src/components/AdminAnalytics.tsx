@@ -423,6 +423,36 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
       ensure(8); doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(muted[0], muted[1], muted[2]); doc.text(label, margin, y);
       doc.setFont("helvetica", "bold"); doc.setTextColor(39, 66, 49); doc.text(value, pageWidth - margin, y, { align: "right" }); y += 7;
     };
+
+    const pie = (items: { label: string; value: number; color: [number, number, number] }[], centerValue: string, centerLabel: string) => {
+      const total = items.reduce((sum, item) => sum + item.value, 0);
+      ensure(61);
+      const cx = margin + 28, cy = y + 23, radius = 19;
+      if (total > 0) {
+        let angle = -Math.PI / 2;
+        items.filter(item => item.value > 0).forEach(item => {
+          const sweep = item.value / total * Math.PI * 2;
+          const steps = Math.max(2, Math.ceil(sweep / (Math.PI / 24)));
+          doc.setFillColor(item.color[0], item.color[1], item.color[2]);
+          for (let step = 0; step < steps; step++) {
+            const a1 = angle + sweep * step / steps, a2 = angle + sweep * (step + 1) / steps;
+            doc.triangle(cx, cy, cx + Math.cos(a1) * radius, cy + Math.sin(a1) * radius, cx + Math.cos(a2) * radius, cy + Math.sin(a2) * radius, "F");
+          }
+          angle += sweep;
+        });
+      } else { doc.setDrawColor(220, 228, 222); doc.circle(cx, cy, radius, "S"); }
+      doc.setFillColor(255, 255, 255); doc.circle(cx, cy, 10.5, "F");
+      doc.setFont("helvetica", "bold"); doc.setFontSize(11); doc.setTextColor(39, 66, 49); doc.text(centerValue, cx, cy - 1, { align: "center" });
+      doc.setFont("helvetica", "normal"); doc.setFontSize(6); doc.setTextColor(muted[0], muted[1], muted[2]); doc.text(centerLabel, cx, cy + 4, { align: "center" });
+      const legendX = margin + 62; let legendY = y + 8;
+      items.forEach(item => {
+        doc.setFillColor(item.color[0], item.color[1], item.color[2]); doc.circle(legendX, legendY - 1, 1.7, "F");
+        doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(53, 76, 61); doc.text(item.label, legendX + 5, legendY);
+        doc.setFont("helvetica", "bold"); doc.setTextColor(39, 66, 49); doc.text(item.value.toLocaleString() + " · " + percent(item.value, total) + "%", pageWidth - margin, legendY, { align: "right" });
+        legendY += 9;
+      });
+      y += 56;
+    };
     const bars = (items: {label:string;value:number;color?:[number,number,number]}[]) => {
       const max = Math.max(1, ...items.map(item => item.value));
       items.forEach(item => {
@@ -459,7 +489,7 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
         if (isVisible("kpi-conversion")) line("Purchase conversion", conversion + "%");
         if (isVisible("kpi-unavailable")) line("Unavailable-item requests", unavailableRequests.toLocaleString());
       }
-      if (isVisible("outcomes")) { section("Outcome distribution"); bars([{label:"Purchased",value:purchases,color:[35,135,91]},{label:"No purchase",value:noPurchase,color:[226,123,72]}]); }
+      if (isVisible("outcomes")) { section("Outcome distribution"); pie([{label:"Purchased",value:purchases,color:[35,135,91]},{label:"No purchase",value:noPurchase,color:[226,123,72]}], analysisVisits.length.toLocaleString(), "Total visits"); }
       if (isVisible("weekday")) { section("Average visits by weekday"); bars(weekdayStats.map(day => ({label:day.label + " · " + day.occurrences + " days",value:Number(day.average.toFixed(1))}))); }
       if (isVisible("branch-snapshot")) { section("Branch snapshot"); bars(branchStats.map(item => ({label:item.name + " · " + item.conversion + "% conversion",value:item.total}))); }
       if (isVisible("insights")) { section("Quick insights"); line("Purchase conversion", conversion + "%"); line("No-purchase rate", noPurchaseRate + "%"); line("No-purchase share of all visits", noPurchaseShare + "%"); }
@@ -483,12 +513,30 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
         line("Interpretation", "A day without records may reflect closure or missing entry, not necessarily low footfall.");
       }
       if (isVisible("branch-performance")) { section("Branch performance"); bars(branchStats.map(item => ({label:item.name + " · " + item.conversion + "% conversion",value:item.total}))); }
-      if (isVisible("branch-performance")) branchStats.forEach(item => line(item.name + " · purchases / no purchase", item.purchases + " / " + item.noPurchase));
+      if (isVisible("branch-performance")) {
+         branchStats.forEach(item => line(item.name + " · purchases / no purchase", item.purchases + " / " + item.noPurchase));
+         section("Branch comparison · current vs previous period");
+         if (previousPeriodComplete) branchStats.forEach(item => {
+           const previousCount = previousVisits.filter(visit => visit.branch_id === item.id).length;
+           const delta = item.total - previousCount;
+           line(item.name, item.total + " current vs " + previousCount + " previous visits (" + (delta > 0 ? "+" : "") + delta + ")");
+         });
+         else line("Previous period", "Unavailable because the full baseline is incomplete or predates the operational start date");
+       }
        section("Data-driven interpretation"); branchDynamicInsights.forEach((insight, index) => line("Insight " + (index + 1), insight));
     }
     if (fullReport || activeTab === "trends") {
       chapter("03", "Trends", "Daily and weekday patterns, average activity and record-entry times across the selected reporting period.");
       if (isVisible("daily-trend")) { section("Daily visits"); bars(dailyStats.filter(day => day.total > 0).map(day => ({label:day.date,value:day.total}))); }
+       if (isVisible("period-daily-chart")) {
+         section("Daily visits · current vs previous period");
+         if (previousPeriodComplete) periodDailyComparison.forEach(day => line("Day " + day.index, day.current + " current / " + day.previous + " previous visits"));
+         else line("Previous period", "Daily comparison unavailable because the full baseline is incomplete or predates 14 October 2026");
+       }
+       if (isVisible("weekday-outcomes")) {
+         section("Visit outcomes by weekday");
+         weekdayStats.forEach(day => line(day.label + " · " + day.occurrences + " completed days", day.purchases + " purchases / " + day.noPurchase + " no purchase · " + percent(day.purchases, day.total) + "% conversion"));
+       }
       if (isVisible("weekday-conversion")) { section("Purchase conversion by weekday"); bars(weekdayStats.map(day => ({label:day.label + " · " + day.occurrences + " days",value:percent(day.purchases,day.purchases+day.noPurchase)}))); }
       if (isVisible("daily-averages")) { section("Daily averages and peak days"); line("Average on recorded days", averageDailyFootfall.toFixed(1) + " visits");
       line("Busiest recorded day", busiestDay ? busiestDay.date + " · " + busiestDay.total + " visits" : "No data");
@@ -499,7 +547,8 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
         bars(busyHourStats.filter(hour => hour.total > 0).map(hour => ({label:hour.label + " · " + percent(hour.purchases, hour.total) + "% purchase conversion",value:hour.total,color:[226,123,72]})));
         line("Peak hour", peakHour ? peakHour.label + " · " + peakHour.total + " visits" : "No timestamped visits");
         line("Highest hourly conversion", [...busyHourStats].filter(hour => hour.total > 0).sort((a, b) => percent(b.purchases, b.total) - percent(a.purchases, a.total))[0]?.label ?? "No data");
-        line("Hourly interpretation", "Conversion is based on record-entry hour, not customer arrival time. Treat small hourly samples cautiously.");
+        busyHourStats.filter(hour => hour.total > 0).forEach(hour => line(hour.label + " outcome split", hour.purchases + " purchases / " + hour.noPurchase + " no purchase · " + percent(hour.purchases, hour.total) + "% conversion));
+         line("Hourly interpretation", "Conversion is based on record-entry hour, not customer arrival time. Treat small hourly samples cautiously.");
       }
        section("Data-driven interpretation"); trendDynamicInsights.forEach((insight, index) => line("Insight " + (index + 1), insight));
     }
@@ -507,12 +556,16 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
       chapter("04", "Reasons", "The recorded reasons behind no-purchase visits, grouped into practical areas for pharmacy management action.");
       if (isVisible("reason-kpis")) {
         section("Reason summary metrics"); line("No-purchase visits", noPurchase.toLocaleString());
-        line("Reason categories", String(reasonStats.length)); line("Most frequent reason", String(reasonStats[0]?.count ?? 0));
+        line("Reason categories", String(reasonStats.length)); line("Most frequent reason", reasonStats[0] ? reasonStats[0].reason + " · " + reasonStats[0].count + " visits" : "No data");
         line("Stock-related no-purchase rate", stockRelatedNoPurchaseRate + "% (" + stockRelatedNoPurchase + " / " + analysisVisits.length + " visits)");
         line("Price-related no-purchase rate", priceRelatedNoPurchaseRate + "% (" + priceRelatedNoPurchase + " / " + analysisVisits.length + " visits)");
         reasonGroupStats.forEach(group => { line(group.label + " · " + group.count + " visits", group.action); });
       }
-      if (isVisible("reason-breakdown")) section("No-purchase reasons");
+      if (isVisible("reason-breakdown")) {
+         section("Operational action groups");
+         pie(reasonGroupStats.map((group, index) => ({ label:group.label, value:group.count, color:[[35,135,91],[226,123,72],[123,131,216],[135,147,138]][index] })), noPurchase.toLocaleString(), "No-purchase");
+       }
+       if (isVisible("reason-breakdown")) section("No-purchase reasons");
       const colors: [number,number,number][] = [[226,123,72],[123,131,216],[35,149,168],[200,94,145],[123,155,69],[186,138,56]];
       if (isVisible("reason-breakdown")) bars(reasonStats.map((item,index) => ({label:item.reason + " · " + percent(item.count,noPurchase) + "%",value:item.count,color:colors[index % colors.length]})));
       if (isVisible("reason-branches")) section("Reasons by branch");
