@@ -419,6 +419,13 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
       doc.text(descriptionLines.slice(0, 2), margin + 8, y + 31);
       y += 55;
     };
+    const note = (value: string) => {
+      doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(53, 76, 61);
+      const wrapped = doc.splitTextToSize(value, contentWidth);
+      ensure(wrapped.length * 4 + 5);
+      doc.text(wrapped, margin, y);
+      y += wrapped.length * 4 + 4;
+    };
     const line = (label: string, value: string) => {
       ensure(8); doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(muted[0], muted[1], muted[2]); doc.text(label, margin, y);
       doc.setFont("helvetica", "bold"); doc.setTextColor(39, 66, 49); doc.text(value, pageWidth - margin, y, { align: "right" }); y += 7;
@@ -494,7 +501,7 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
       if (isVisible("branch-snapshot")) { section("Branch snapshot"); bars(branchStats.map(item => ({label:item.name + " · " + item.conversion + "% conversion",value:item.total}))); }
       if (isVisible("insights")) { section("Quick insights"); line("Purchase conversion", conversion + "%"); line("No-purchase rate", noPurchaseRate + "%"); line("No-purchase share of all visits", noPurchaseShare + "%"); }
       if (topBranch) line("Highest branch conversion", topBranch.name + " · " + topBranch.conversion + "%");
-      section("Data-driven interpretation"); overviewDynamicInsights.forEach((insight, index) => line("Insight " + (index + 1), insight));
+      section("Data-driven interpretation"); overviewDynamicInsights.forEach(note);
     }
     if (fullReport || activeTab === "branches") {
       chapter("02", "Branches", "A branch-by-branch comparison of footfall, purchase outcomes, conversion and recording coverage.");
@@ -523,7 +530,7 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
          });
          else line("Previous period", "Unavailable because the full baseline is incomplete or predates the operational start date");
        }
-       section("Data-driven interpretation"); branchDynamicInsights.forEach((insight, index) => line("Insight " + (index + 1), insight));
+       section("Data-driven interpretation"); branchDynamicInsights.forEach(note);
     }
     if (fullReport || activeTab === "trends") {
       chapter("03", "Trends", "Daily and weekday patterns, average activity and record-entry times across the selected reporting period.");
@@ -550,7 +557,7 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
         busyHourStats.filter(hour => hour.total > 0).forEach(hour => line(hour.label + " outcome split", hour.purchases + " purchases / " + hour.noPurchase + " no purchase · " + percent(hour.purchases, hour.total) + "% conversion));
          line("Hourly interpretation", "Conversion is based on record-entry hour, not customer arrival time. Treat small hourly samples cautiously.");
       }
-       section("Data-driven interpretation"); trendDynamicInsights.forEach((insight, index) => line("Insight " + (index + 1), insight));
+       section("Data-driven interpretation"); trendDynamicInsights.forEach(note);
     }
     if (fullReport || activeTab === "reasons") {
       chapter("04", "Reasons", "The recorded reasons behind no-purchase visits, grouped into practical areas for pharmacy management action.");
@@ -570,7 +577,7 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
       if (isVisible("reason-breakdown")) bars(reasonStats.map((item,index) => ({label:item.reason + " · " + percent(item.count,noPurchase) + "%",value:item.count,color:colors[index % colors.length]})));
       if (isVisible("reason-branches")) section("Reasons by branch");
       if (isVisible("reason-branches")) reasonBranchStats.forEach(branch => { line(branch.name, branch.total + " no-purchase visits"); bars(branch.reasons.slice(0,5).map((item,index) => ({label:item.reason,value:item.count,color:colors[index % colors.length]}))); });
-       section("Data-driven interpretation"); reasonDynamicInsights.forEach((insight, index) => line("Insight " + (index + 1), insight));
+       section("Data-driven interpretation"); reasonDynamicInsights.forEach(note);
     }
     const pages = doc.getNumberOfPages();
     for (let page = 1; page <= pages; page++) {
