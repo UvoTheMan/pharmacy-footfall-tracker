@@ -554,7 +554,7 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
         bars(busyHourStats.filter(hour => hour.total > 0).map(hour => ({label:hour.label + " · " + percent(hour.purchases, hour.total) + "% purchase conversion",value:hour.total,color:[226,123,72]})));
         line("Peak hour", peakHour ? peakHour.label + " · " + peakHour.total + " visits" : "No timestamped visits");
         line("Highest hourly conversion", [...busyHourStats].filter(hour => hour.total > 0).sort((a, b) => percent(b.purchases, b.total) - percent(a.purchases, a.total))[0]?.label ?? "No data");
-        busyHourStats.filter(hour => hour.total > 0).forEach(hour => line(hour.label + " outcome split", hour.purchases + " purchases / " + hour.noPurchase + " no purchase · " + percent(hour.purchases, hour.total) + "% conversion));
+        busyHourStats.filter(hour => hour.total > 0).forEach(hour => line(hour.label + " outcome split", hour.purchases + " purchases / " + hour.noPurchase + " no purchase · " + percent(hour.purchases, hour.total) + "% conversion"));
          line("Hourly interpretation", "Conversion is based on record-entry hour, not customer arrival time. Treat small hourly samples cautiously.");
       }
        section("Data-driven interpretation"); trendDynamicInsights.forEach(note);
