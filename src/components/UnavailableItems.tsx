@@ -306,23 +306,66 @@ export default function UnavailableItems({ branches, profile, userId, activeBran
       };
     }).filter((branch) => branch.total > 0 || branch.stockoutVisits > 0)
       .sort((a, b) => b.stockoutVisits - a.stockoutVisits || b.total - a.total);
-    const productCounts = new Map<string, { name: string; brand: string | null; count: number; branches: Set<string> }>();
+    const branchNameById = new Map(registerBranches.map((branch) => [branch.id, branch.name]));
+    const productCounts = new Map<string, {
+      name: string; brand: string | null; count: number;
+      branches: Set<string>; branchNames: Set<string>; visits: Set<string>; days: Set<string>;
+      partialPurchaseVisits: Set<string>;
+    }>();
+    let partialPurchaseReports = 0;
+    let fullStockoutReports = 0;
     validItems.forEach((item) => {
       const cleanName = item.item_name.trim().replace(/\s+/g, " ");
       const cleanBrand = (item.brand_name ?? "").trim().replace(/\s+/g, " ");
       const key = `${cleanName.toLocaleLowerCase()}|${cleanBrand.toLocaleLowerCase()}`;
       if (!cleanName) return;
-      const current = productCounts.get(key) ?? { name: cleanName, brand: cleanBrand || null, count: 0, branches: new Set<string>() };
+      const visit = visitContextById.get(item.visit_id);
+      const current = productCounts.get(key) ?? {
+        name: cleanName, brand: cleanBrand || null, count: 0,
+        branches: new Set<string>(), branchNames: new Set<string>(),
+        visits: new Set<string>(), days: new Set<string>(), partialPurchaseVisits: new Set<string>(),
+      };
       current.count += 1;
       current.branches.add(item.branch_id);
+      const branchName = branchNameById.get(item.branch_id);
+      if (branchName) current.branchNames.add(branchName);
+      current.visits.add(item.visit_id);
+      current.days.add(item.reported_on);
+      if (visit?.outcome === "purchased") {
+        partialPurchaseReports += 1;
+        current.partialPurchaseVisits.add(item.visit_id);
+      } else {
+        fullStockoutReports += 1;
+      }
       productCounts.set(key, current);
     });
-    const topProducts = [...productCounts.values()]
-      .map((item) => ({ ...item, branchCount: item.branches.size }))
-      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+    const productRows = [...productCounts.values()].map((item) => ({
+      ...item,
+      branchCount: item.branches.size,
+      visitCount: item.visits.size,
+      dayCount: item.days.size,
+      partialPurchaseVisitCount: item.partialPurchaseVisits.size,
+      branchLabels: [...item.branchNames].sort((a, b) => a.localeCompare(b)),
+    }));
+    const topProducts = [...productRows]
+      .sort((a, b) => b.visitCount - a.visitCount || b.count - a.count || a.name.localeCompare(b.name))
       .slice(0, 5);
+    const recurringProducts = productRows
+      .filter((item) => item.visitCount >= 2)
+      .sort((a, b) => b.visitCount - a.visitCount || b.dayCount - a.dayCount || a.name.localeCompare(b.name))
+      .slice(0, 5);
+    const crossBranchProducts = productRows
+      .filter((item) => item.branchCount >= 2)
+      .sort((a, b) => b.branchCount - a.branchCount || b.visitCount - a.visitCount || a.name.localeCompare(b.name))
+      .slice(0, 5);
+    const repeatItemNameCount = productRows.filter((item) => item.visitCount >= 2).length;
+    const repeatAcrossDaysCount = productRows.filter((item) => item.dayCount >= 2).length;
+    const crossBranchItemCount = productRows.filter((item) => item.branchCount >= 2).length;
+    const singleVisitItemNameCount = productRows.filter((item) => item.visitCount === 1).length;
     return {
-      statusCounts, byBranch, topProducts,
+      statusCounts, byBranch, topProducts, recurringProducts, crossBranchProducts,
+      repeatItemNameCount, repeatAcrossDaysCount, crossBranchItemCount, singleVisitItemNameCount,
+      partialPurchaseReports, fullStockoutReports,
       resolvedWithTimestampCount: resolutionDurationsHours.length,
       medianResolutionHours,
       stockoutVisitCount: visibleStockVisits.length,
@@ -682,12 +725,30 @@ export default function UnavailableItems({ branches, profile, userId, activeBran
       addWrapped(`${branch.total} verified product reports, ${branch.pending} pending`);
     });
 
-    addSection("Most reported unavailable products");
-    if (unavailableIntelligence.topProducts.length === 0) addWrapped("There are not enough verified product reports to rank products for this period.");
+    addSection("Most reported item names");
+    if (unavailableIntelligence.topProducts.length === 0) addWrapped("There are no verified item reports to rank for this period.");
     unavailableIntelligence.topProducts.forEach((item, index) => {
-      addLine(`${index + 1}. ${item.name}${item.brand ? ` - ${item.brand}` : ""}`, `${item.count} reports`);
-      addWrapped(`Reported across ${item.branchCount} ${item.branchCount === 1 ? "branch" : "branches"}`);
+      addLine(`${index + 1}. ${item.name}${item.brand ? ` - ${item.brand}` : ""}`, `${item.visitCount} visits`);
+      addWrapped(`${item.count} reports across ${item.dayCount} days and ${item.branchCount} branches`);
     });
+    addSection("Repeated item reports");
+    if (unavailableIntelligence.recurringProducts.length === 0) addWrapped("No item name was reported across multiple visits in this period.");
+    unavailableIntelligence.recurringProducts.forEach((item) => {
+      addLine(item.name, `${item.visitCount} visits`);
+      addWrapped(`Reported on ${item.dayCount} days at ${item.branchLabels.join(", ") || item.branchCount + " branches"}`);
+    });
+    addSection("Items reported across branches");
+    if (unavailableIntelligence.crossBranchProducts.length === 0) addWrapped("No matching item name was reported in more than one branch.");
+    unavailableIntelligence.crossBranchProducts.forEach((item) => {
+      addLine(item.name, `${item.branchCount} branches`);
+      addWrapped(`Recorded across ${item.branchLabels.join(", ")} in ${item.visitCount} visits`);
+    });
+    addLine("Item names reported across multiple visits", unavailableIntelligence.repeatItemNameCount);
+    addLine("Item names reported on multiple days", unavailableIntelligence.repeatAcrossDaysCount);
+    addLine("Item names reported across branches", unavailableIntelligence.crossBranchItemCount);
+    addLine("Reports linked to partial purchases", unavailableIntelligence.partialPurchaseReports);
+    addLine("Reports linked to no-purchase stockouts", unavailableIntelligence.fullStockoutReports);
+    addWrapped("Names are grouped only after trimming extra spaces and ignoring letter case. Different spellings, strengths and formulations remain separate. Repeated reports indicate recurring recorded visits, not units demanded or revenue lost.");
 
     addSection("Data quality checks");
     addLine("Stockout visits without linked product details", unavailableIntelligence.flaggedVisitsWithoutItems);
@@ -835,12 +896,27 @@ export default function UnavailableItems({ branches, profile, userId, activeBran
             </div>)}
           </div>
           <div>
-            <h4>Most reported unavailable items</h4>
-            {unavailableIntelligence.topProducts.length === 0 ? <p className="corrections-empty">No item reports to rank yet.</p> : unavailableIntelligence.topProducts.map((item) => <div className="unavailable-intelligence-row" key={`${item.name.toLocaleLowerCase()}|${(item.brand ?? "").toLocaleLowerCase()}`}>
-              <span>{item.name}{item.brand ? ` · ${item.brand}` : ""}</span><strong>{item.count} {item.count === 1 ? "report" : "reports"}</strong><small>{item.branchCount} {item.branchCount === 1 ? "branch" : "branches"}</small>
+            <h4>Most reported item names</h4>
+            {unavailableIntelligence.topProducts.length === 0 ? <p className="corrections-empty">No verified item reports to rank yet.</p> : unavailableIntelligence.topProducts.map((item) => <div className="unavailable-intelligence-row" key={`${item.name.toLocaleLowerCase()}|${(item.brand ?? "").toLocaleLowerCase()}`}>
+              <span>{item.name}{item.brand ? ` · ${item.brand}` : ""}</span><strong>{item.visitCount} {item.visitCount === 1 ? "visit" : "visits"}</strong><small>{item.count} reports, {item.dayCount} {item.dayCount === 1 ? "day" : "days"}, {item.branchCount} {item.branchCount === 1 ? "branch" : "branches"}</small>
             </div>)}
           </div>
         </div>
+        <div className="unavailable-intelligence-columns">
+          <div>
+            <h4>Repeated item reports</h4>
+            {unavailableIntelligence.recurringProducts.length === 0 ? <p className="corrections-empty">No item name has been reported across multiple visits in this period.</p> : unavailableIntelligence.recurringProducts.map((item) => <div className="unavailable-intelligence-row" key={`repeat|${item.name.toLocaleLowerCase()}|${(item.brand ?? "").toLocaleLowerCase()}`}>
+              <span>{item.name}{item.brand ? ` · ${item.brand}` : ""}</span><strong>{item.visitCount} visits</strong><small>{item.dayCount} days, {item.branchLabels.join(", ") || item.branchCount + " branches"}</small>
+            </div>)}
+          </div>
+          <div>
+            <h4>Reported across branches</h4>
+            {unavailableIntelligence.crossBranchProducts.length === 0 ? <p className="corrections-empty">No matching item name has been reported in more than one branch.</p> : unavailableIntelligence.crossBranchProducts.map((item) => <div className="unavailable-intelligence-row" key={`branches|${item.name.toLocaleLowerCase()}|${(item.brand ?? "").toLocaleLowerCase()}`}>
+              <span>{item.name}{item.brand ? ` · ${item.brand}` : ""}</span><strong>{item.branchCount} branches</strong><small>{item.visitCount} visits, {item.branchLabels.join(", ")}</small>
+            </div>)}
+          </div>
+        </div>
+        <p className="panel-description">These are exact item-name matches after trimming extra spaces and ignoring letter case. Different spellings, strengths and formulations remain separate. Repeat reports are visit counts, not units sold or proof of demand. Check the original reports and branch stock records before making purchasing decisions.</p>
       </section>}
       {notice && <div className="notice" role="status"><Check size={15} />{notice}</div>}
       {error && <p className="error-message" role="alert">{error}</p>}
