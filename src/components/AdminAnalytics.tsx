@@ -897,7 +897,7 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
             ) : (
               <>
                 <div className="analytics-monitoring-summary">
-                  <article><span>Visit volume</span><strong>{previousVisits.length ? (overallVisitDelta > 0 ? "+" : "") + overallVisitDelta : "N/A"}</strong><small>{overallVisitChange === null ? "No previous visit baseline" : (overallVisitChange > 0 ? "+" : "") + overallVisitChange + "% compared with previous period"}</small></article>
+                  <article><span>Visit volume</span><strong>{previousVisits.length ? (overallVisitDelta > 0 ? "+" : "") + overallVisitDelta : "No baseline"}</strong><small>{overallVisitChange === null ? "No previous visit baseline" : (overallVisitChange > 0 ? "+" : "") + overallVisitChange + "% compared with previous period"}</small></article>
                   <article><span>Purchase conversion</span><strong>{overallSampleSufficient ? (overallConversionDelta > 0 ? "+" : "") + overallConversionDelta + " pp" : "Insufficient data"}</strong><small>{comparisonResolved} current visits, {previousResolved} previous visits</small></article>
                   <article><span>Overall review signal</span><strong>{overallSampleSufficient ? overallVolumeReview || overallConversionReview ? "Review" : "None" : "Limited data"}</strong><small>{overallVolumeReview ? "Visit volume changed substantially. " : ""}{overallConversionReview ? "Conversion changed by at least 10 percentage points." : "Based on the current comparison thresholds."}</small></article>
                 </div>
@@ -906,7 +906,7 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
                     <article key={item.id}>
                       <div className="analytics-row-label"><strong>{item.name}</strong><span>{item.total} current / {item.previousTotal} previous visits</span></div>
                       <div className="analytics-monitoring-values">
-                        <span>Visit change <strong>{item.visitChange === null ? "No baseline" : (item.visitDelta > 0 ? "+" : "") + item.visitDelta + " (" + (item.visitChange > 0 ? "+" : "") + item.visitChange + "%)"}</strong></span>
+                        <span>Visit change <strong>{item.previousTotal === 0 ? "No previous baseline" : (item.visitDelta > 0 ? "+" : "") + item.visitDelta + " (" + (item.visitChange! > 0 ? "+" : "") + item.visitChange + "%)"}</strong></span>
                         <span>Conversion <strong>{item.conversion}% vs {item.previousConversion}%</strong></span>
                       </div>
                       {!item.sampleSufficient
