@@ -6,6 +6,7 @@ import AnalyticsPieChart from "./AnalyticsPieChart";
 
 const GO_LIVE_DATE = "2026-10-14";
 const MIN_BRANCH_SAMPLE = 30;
+const MIN_MONITOR_PERIOD_VISITS = 10;
 
 type Branch = { id: string; name: string; slug: string };
 type Visit = {
@@ -204,6 +205,37 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
     const resolved = rows.length;
     return { id: branch.id, name: branch.name, total: rows.length, purchases, resolved, conversion: percent(purchases, resolved) };
   }), [analysisBranches, previousVisits]);
+
+  const historicalBranchMonitoring = comparisonBranchStats.map((current) => {
+    const previous = previousBranchStats.find((item) => item.id === current.id);
+    const previousTotal = previous?.total ?? 0;
+    const visitDelta = current.total - previousTotal;
+    const visitChange = previousTotal > 0 ? Math.round(visitDelta / previousTotal * 100) : null;
+    const conversionDelta = current.conversion - (previous?.conversion ?? 0);
+    const sampleSufficient = current.total >= MIN_MONITOR_PERIOD_VISITS && previousTotal >= MIN_MONITOR_PERIOD_VISITS;
+    const volumeReview = sampleSufficient && previousTotal > 0 && Math.abs(visitDelta) >= 5 && Math.abs(visitChange ?? 0) >= 30;
+    const conversionReview = sampleSufficient && Math.abs(conversionDelta) >= 10;
+    return {
+      ...current,
+      previousTotal,
+      previousPurchases: previous?.purchases ?? 0,
+      previousConversion: previous?.conversion ?? 0,
+      visitDelta,
+      visitChange,
+      conversionDelta,
+      sampleSufficient,
+      volumeReview,
+      conversionReview,
+      needsReview: volumeReview || conversionReview,
+    };
+  });
+  const overallVisitDelta = scopedComparisonVisits.length - previousVisits.length;
+  const overallVisitChange = previousVisits.length > 0 ? Math.round(overallVisitDelta / previousVisits.length * 100) : null;
+  const overallConversionDelta = comparisonConversion - previousConversion;
+  const overallSampleSufficient = scopedComparisonVisits.length >= MIN_MONITOR_PERIOD_VISITS && previousVisits.length >= MIN_MONITOR_PERIOD_VISITS;
+  const overallVolumeReview = overallSampleSufficient && previousVisits.length > 0 && Math.abs(overallVisitDelta) >= 5 && Math.abs(overallVisitChange ?? 0) >= 30;
+  const overallConversionReview = overallSampleSufficient && Math.abs(overallConversionDelta) >= 10;
+
 
   const purchases = analysisVisits.filter((visit) => visit.outcome === "purchased").length;
   const noPurchase = analysisVisits.filter((visit) => visit.outcome === "not_purchased").length;
@@ -664,6 +696,18 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
         section("Opportunity interpretation"); salesOpportunityInsights.forEach(note);
       }
       if (topBranch) line("Highest branch conversion", topBranch.name + " · " + topBranch.conversion + "%");
+      section("Historical performance monitoring");
+      if (!previousPeriodComplete) {
+        line("Comparison status", "Unavailable. The full previous period is incomplete or predates the operational start date.");
+      } else {
+        line("Overall visit change", previousVisits.length ? overallVisitDelta + " visits (" + (overallVisitChange! > 0 ? "+" : "") + overallVisitChange + "%)" : "No previous-period visit baseline");
+        line("Overall conversion change", overallSampleSufficient ? (overallConversionDelta > 0 ? "+" : "") + overallConversionDelta + " percentage points" : "Insufficient visits in one or both periods");
+        historicalBranchMonitoring.forEach(item => {
+          line(item.name, item.total + " current vs " + item.previousTotal + " previous visits; conversion " + item.conversion + "% vs " + item.previousConversion + "%");
+          if (item.needsReview) line(item.name + " review signal", [item.volumeReview ? "visit volume changed by " + (item.visitChange! > 0 ? "+" : "") + item.visitChange + "%" : "", item.conversionReview ? "conversion changed by " + (item.conversionDelta > 0 ? "+" : "") + item.conversionDelta + " pp" : ""].filter(Boolean).join("; "));
+        });
+        line("Interpretation", "Review signals flag large descriptive changes, not statistically proven anomalies or causes.");
+      }
       section("Data-driven interpretation"); overviewDynamicInsights.forEach(note);
     }
     if (fullReport || activeTab === "branches") {
@@ -842,6 +886,38 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
       {activeTab === "overview" && (
         <div className="analytics-tab-content">
           <section className="analytics-subpanel analytics-dynamic-insights"><h3>What the data suggests</h3><p className="analytics-help">These observations update with the selected dates, branch and saved visit records.</p><ul className="analytics-insight-list">{overviewDynamicInsights.map((insight, index) => <li key={index}>{insight}</li>)}</ul></section>
+          <section className="analytics-subpanel analytics-historical-monitoring">
+            <h3><GitCompare size={16} /> Historical performance monitoring</h3>
+            <p className="analytics-help">Compares the completed days in the selected period with the same number of days immediately before it. The comparison is available only when the full previous period falls after Footlytics' operational start date. Review signals are descriptive prompts, not statistical proof.</p>
+            {!previousPeriodComplete ? (
+              <p className="analytics-monitoring-status">A complete previous-period baseline isn't available for these dates. Choose a later reporting range to enable a like-for-like comparison.</p>
+            ) : (
+              <>
+                <div className="analytics-monitoring-summary">
+                  <article><span>Visit volume</span><strong>{previousVisits.length ? (overallVisitDelta > 0 ? "+" : "") + overallVisitDelta : "N/A"}</strong><small>{overallVisitChange === null ? "No previous visit baseline" : (overallVisitChange > 0 ? "+" : "") + overallVisitChange + "% compared with previous period"}</small></article>
+                  <article><span>Purchase conversion</span><strong>{overallSampleSufficient ? (overallConversionDelta > 0 ? "+" : "") + overallConversionDelta + " pp" : "Insufficient data"}</strong><small>{comparisonResolved} current visits, {previousResolved} previous visits</small></article>
+                  <article><span>Branches needing review</span><strong>{historicalBranchMonitoring.filter((item) => item.needsReview).length}</strong><small>Large changes in volume or conversion</small></article>
+                </div>
+                <div className="analytics-monitoring-branches">
+                  {historicalBranchMonitoring.map((item) => (
+                    <article key={item.id}>
+                      <div className="analytics-row-label"><strong>{item.name}</strong><span>{item.total} current / {item.previousTotal} previous visits</span></div>
+                      <div className="analytics-monitoring-values">
+                        <span>Visit change <strong>{item.visitChange === null ? "No baseline" : (item.visitDelta > 0 ? "+" : "") + item.visitDelta + " (" + (item.visitChange > 0 ? "+" : "") + item.visitChange + "%)"}</strong></span>
+                        <span>Conversion <strong>{item.conversion}% vs {item.previousConversion}%</strong></span>
+                      </div>
+                      {!item.sampleSufficient
+                        ? <small>Limited sample. At least {MIN_MONITOR_PERIOD_VISITS} visits in each period are needed to generate review signals.</small>
+                        : item.needsReview
+                          ? <small className="analytics-monitoring-review">Review suggested: {[item.volumeReview ? "visit volume changed substantially" : "", item.conversionReview ? "conversion changed by at least 10 percentage points" : ""].filter(Boolean).join(" and ")}.</small>
+                          : <small>No large change crossed the current review thresholds.</small>}
+                    </article>
+                  ))}
+                </div>
+                <p className="analytics-help">Review thresholds are initial operational settings, not validated statistical significance limits. A change can reflect recording gaps, operating conditions or genuine customer behaviour.</p>
+              </>
+            )}
+          </section>
           <section hidden={!isVisible("sales-opportunities")} className="analytics-subpanel analytics-sales-opportunities">
             <h3><TrendingUp size={16} /> Sales opportunity signals</h3>
             <p className="analytics-help">These are signals from recorded visits, not revenue or confirmed lost-sales values. Counts update with the selected dates and branch.</p>
