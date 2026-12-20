@@ -286,3 +286,20 @@
 .analytics-branch-opportunity-metrics span{color:#53685a;font-size:10px;line-height:1.35}
 .analytics-branch-opportunity-metrics small{color:#829086;font-size:9px;line-height:1.35}
 @media(max-width:650px){.analytics-branch-opportunity-grid{grid-template-columns:1fr}}
+
+
+/* Phase 6A: historical performance monitoring. */
+.analytics-historical-monitoring{margin:0 0 16px}
+.analytics-monitoring-status{margin:12px 0 0;padding:12px;border:1px solid #e8e5d8;border-radius:9px;background:#fffdf5;color:#6e6242;font-size:11px;line-height:1.5}
+.analytics-monitoring-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:14px 0}
+.analytics-monitoring-summary>article{display:grid;align-content:start;gap:5px;min-width:0;padding:12px;border:1px solid #e4ece5;border-radius:10px;background:#fbfdfb}
+.analytics-monitoring-summary>article>span{color:#718276;font-size:10px;font-weight:700}
+.analytics-monitoring-summary>article>strong{color:#234c36;font-size:20px;overflow-wrap:anywhere}
+.analytics-monitoring-summary>article>small{color:#7e8d82;font-size:10px;line-height:1.4}
+.analytics-monitoring-branches{display:grid;gap:9px;margin-top:12px}
+.analytics-monitoring-branches>article{display:grid;gap:8px;padding:12px;border:1px solid #e5ece6;border-radius:10px;background:#fff}
+.analytics-monitoring-values{display:flex;flex-wrap:wrap;gap:8px 20px;color:#6f8074;font-size:10px}
+.analytics-monitoring-values strong{color:#2b503a;font-size:11px}
+.analytics-monitoring-branches>article>small{color:#819087;font-size:10px;line-height:1.45}
+.analytics-monitoring-branches>article>.analytics-monitoring-review{color:#986128;font-weight:700}
+@media(max-width:600px){.analytics-monitoring-summary{grid-template-columns:1fr}.analytics-monitoring-summary>article{grid-template-columns:1fr}}
