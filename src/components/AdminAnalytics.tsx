@@ -633,6 +633,8 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
     doc.setFont("helvetica", "bold"); doc.setFontSize(12); doc.text(fullReport ? "Complete analytics report" : (TABS.find(tab => tab.id === activeTab)?.label || "Analysis") + " report", margin, 30);
     doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.text(startDate + " to " + analysisEndDate + " | " + (selectedBranchId === "all" ? "All branches combined" : (analysisBranches[0]?.name || "Selected branch")), margin, 36);
     doc.setFontSize(8); doc.setTextColor(muted[0], muted[1], muted[2]); doc.text("Prepared from saved records. Comparisons are descriptive, not causal.", margin, y); y += 10;
+    line("Generated", new Intl.DateTimeFormat("en-NG", { timeZone: "Africa/Lagos", dateStyle: "medium", timeStyle: "short" }).format(new Date()));
+    note("Data source: Footlytics records only. This report does not connect to or import data from the pharmacy sales or inventory platform.");
     line("Current day", includeToday && endDate === today ? "Included in current totals and daily trend; excluded from comparisons and daily averages" : "Excluded from current reporting period");
     line("Opening schedule", "Mon-Sat 8:00 AM · Sunday 2:00 PM");
     line("Hourly analysis", "Individual record-entry timestamps only. Batch entries are excluded. These are not confirmed customer arrival times.");
