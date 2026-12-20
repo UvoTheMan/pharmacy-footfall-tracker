@@ -704,6 +704,7 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
       } else {
         line("Overall visit change", previousVisits.length ? overallVisitDelta + " visits (" + (overallVisitChange! > 0 ? "+" : "") + overallVisitChange + "%)" : "No previous-period visit baseline");
         line("Overall conversion change", overallSampleSufficient ? (overallConversionDelta > 0 ? "+" : "") + overallConversionDelta + " percentage points" : "Insufficient visits in one or both periods");
+        line("Overall review signal", overallVolumeReview || overallConversionReview ? [overallVolumeReview ? "visit volume changed substantially" : "", overallConversionReview ? "conversion changed by at least 10 pp" : ""].filter(Boolean).join("; ") : overallSampleSufficient ? "No overall change crossed the review thresholds" : "Insufficient sample for review signals");
         historicalBranchMonitoring.forEach(item => {
           line(item.name, item.total + " current vs " + item.previousTotal + " previous visits; conversion " + item.conversion + "% vs " + item.previousConversion + "%");
           if (item.needsReview) line(item.name + " review signal", [item.volumeReview ? "visit volume changed by " + (item.visitChange! > 0 ? "+" : "") + item.visitChange + "%" : "", item.conversionReview ? "conversion changed by " + (item.conversionDelta > 0 ? "+" : "") + item.conversionDelta + " pp" : ""].filter(Boolean).join("; "));
@@ -898,7 +899,7 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
                 <div className="analytics-monitoring-summary">
                   <article><span>Visit volume</span><strong>{previousVisits.length ? (overallVisitDelta > 0 ? "+" : "") + overallVisitDelta : "N/A"}</strong><small>{overallVisitChange === null ? "No previous visit baseline" : (overallVisitChange > 0 ? "+" : "") + overallVisitChange + "% compared with previous period"}</small></article>
                   <article><span>Purchase conversion</span><strong>{overallSampleSufficient ? (overallConversionDelta > 0 ? "+" : "") + overallConversionDelta + " pp" : "Insufficient data"}</strong><small>{comparisonResolved} current visits, {previousResolved} previous visits</small></article>
-                  <article><span>Branches needing review</span><strong>{historicalBranchMonitoring.filter((item) => item.needsReview).length}</strong><small>Large changes in volume or conversion</small></article>
+                  <article><span>Overall review signal</span><strong>{overallSampleSufficient ? overallVolumeReview || overallConversionReview ? "Review" : "None" : "Limited data"}</strong><small>{overallVolumeReview ? "Visit volume changed substantially. " : ""}{overallConversionReview ? "Conversion changed by at least 10 percentage points." : "Based on the current comparison thresholds."}</small></article>
                 </div>
                 <div className="analytics-monitoring-branches">
                   {historicalBranchMonitoring.map((item) => (
