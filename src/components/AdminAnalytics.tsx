@@ -206,35 +206,6 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
     return { id: branch.id, name: branch.name, total: rows.length, purchases, resolved, conversion: percent(purchases, resolved) };
   }), [analysisBranches, previousVisits]);
 
-  const historicalBranchMonitoring = comparisonBranchStats.map((current) => {
-    const previous = previousBranchStats.find((item) => item.id === current.id);
-    const previousTotal = previous?.total ?? 0;
-    const visitDelta = current.total - previousTotal;
-    const visitChange = previousTotal > 0 ? Math.round(visitDelta / previousTotal * 100) : null;
-    const conversionDelta = current.conversion - (previous?.conversion ?? 0);
-    const sampleSufficient = current.total >= MIN_MONITOR_PERIOD_VISITS && previousTotal >= MIN_MONITOR_PERIOD_VISITS;
-    const volumeReview = sampleSufficient && previousTotal > 0 && Math.abs(visitDelta) >= 5 && Math.abs(visitChange ?? 0) >= 30;
-    const conversionReview = sampleSufficient && Math.abs(conversionDelta) >= 10;
-    return {
-      ...current,
-      previousTotal,
-      previousPurchases: previous?.purchases ?? 0,
-      previousConversion: previous?.conversion ?? 0,
-      visitDelta,
-      visitChange,
-      conversionDelta,
-      sampleSufficient,
-      volumeReview,
-      conversionReview,
-      needsReview: volumeReview || conversionReview,
-    };
-  });
-  const overallVisitDelta = scopedComparisonVisits.length - previousVisits.length;
-  const overallVisitChange = previousVisits.length > 0 ? Math.round(overallVisitDelta / previousVisits.length * 100) : null;
-  const overallConversionDelta = comparisonConversion - previousConversion;
-  const overallSampleSufficient = scopedComparisonVisits.length >= MIN_MONITOR_PERIOD_VISITS && previousVisits.length >= MIN_MONITOR_PERIOD_VISITS;
-  const overallVolumeReview = overallSampleSufficient && previousVisits.length > 0 && Math.abs(overallVisitDelta) >= 5 && Math.abs(overallVisitChange ?? 0) >= 30;
-  const overallConversionReview = overallSampleSufficient && Math.abs(overallConversionDelta) >= 10;
 
 
   const purchases = analysisVisits.filter((visit) => visit.outcome === "purchased").length;
@@ -266,6 +237,37 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
       : null;
     return { ...item, delta, change, baselineAvailable, partialBaseline };
   });
+
+  const historicalBranchMonitoring = comparisonBranchStats.map((current) => {
+    const previous = previousBranchStats.find((item) => item.id === current.id);
+    const previousTotal = previous?.total ?? 0;
+    const visitDelta = current.total - previousTotal;
+    const visitChange = previousTotal > 0 ? Math.round(visitDelta / previousTotal * 100) : null;
+    const conversionDelta = current.conversion - (previous?.conversion ?? 0);
+    const sampleSufficient = current.total >= MIN_MONITOR_PERIOD_VISITS && previousTotal >= MIN_MONITOR_PERIOD_VISITS;
+    const volumeReview = sampleSufficient && previousTotal > 0 && Math.abs(visitDelta) >= 5 && Math.abs(visitChange ?? 0) >= 30;
+    const conversionReview = sampleSufficient && Math.abs(conversionDelta) >= 10;
+    return {
+      ...current,
+      previousTotal,
+      previousPurchases: previous?.purchases ?? 0,
+      previousConversion: previous?.conversion ?? 0,
+      visitDelta,
+      visitChange,
+      conversionDelta,
+      sampleSufficient,
+      volumeReview,
+      conversionReview,
+      needsReview: volumeReview || conversionReview,
+    };
+  });
+  const overallVisitDelta = scopedComparisonVisits.length - previousVisits.length;
+  const overallVisitChange = previousVisits.length > 0 ? Math.round(overallVisitDelta / previousVisits.length * 100) : null;
+  const overallConversionDelta = comparisonConversion - previousConversion;
+  const overallSampleSufficient = scopedComparisonVisits.length >= MIN_MONITOR_PERIOD_VISITS && previousVisits.length >= MIN_MONITOR_PERIOD_VISITS;
+  const overallVolumeReview = overallSampleSufficient && previousVisits.length > 0 && Math.abs(overallVisitDelta) >= 5 && Math.abs(overallVisitChange ?? 0) >= 30;
+  const overallConversionReview = overallSampleSufficient && Math.abs(overallConversionDelta) >= 10;
+
   const hourlyAnalysis = useMemo(() => {
     const hours = Array.from({ length: 24 }, (_, hour) => ({ hour, label: new Intl.DateTimeFormat("en-NG", { timeZone: "Africa/Lagos", hour: "numeric", hour12: true }).format(new Date(Date.UTC(2026, 0, 1, hour - 1))), total: 0, purchases: 0, noPurchase: 0 }));
     let batchExcluded = 0;
