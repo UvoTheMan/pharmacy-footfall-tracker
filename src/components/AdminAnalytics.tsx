@@ -475,14 +475,6 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
           ? `${topBranch.name} had the highest purchase rate among branches with at least ${MIN_BRANCH_SAMPLE} recorded visits. ${topBranch.purchases} of ${topBranch.resolved} visits resulted in purchases, giving a purchase rate of ${topBranch.conversion}%.`
           : `No branch reached ${MIN_BRANCH_SAMPLE} recorded visits, so the report cannot confidently identify a branch with the strongest purchase rate.`
       ];
-  const branchOpportunityInsights = branchOpportunityStats.length === 0 || branchOpportunityStats.every((item) => item.total === 0)
-    ? ["No visits were recorded in this period. Branch opportunity signals cannot be compared yet."]
-    : branchOpportunityStats.filter((item) => item.total > 0).map((item) => {
-        const sampleNote = item.total < MIN_BRANCH_SAMPLE
-          ? ` This branch has a limited sample of ${item.total} visits, so treat the pattern as an early signal.`
-          : "";
-        return `${item.name}: ${item.noPurchase} of ${item.total} visits ended without a purchase. ${item.stockNoPurchase} were linked to unavailable items (${item.stockNoPurchaseRate}% of no-purchase visits), ${item.priceNoPurchase} to price concerns (${item.priceNoPurchaseRate}%), and ${item.partialPurchaseStockGaps} purchases were also flagged with a stock gap. ${item.action}${sampleNote}`;
-      });
   const branchDynamicInsights = branchStats.length === 0 || branchStats.every((item) => item.total === 0)
     ? ["No visits were recorded at any branch in this reporting period. There is no branch activity to compare."]
     : branchStats.filter((branch) => branch.total > 0).map((branch) => {
