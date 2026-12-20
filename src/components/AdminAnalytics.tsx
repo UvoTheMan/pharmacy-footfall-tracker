@@ -77,6 +77,7 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
     branches: [
       { id: "branch-kpis", label: "Branch summary metrics" }, { id: "branch-performance", label: "Branch performance breakdown" },
       { id: "branch-recording", label: "Branch recording activity" },
+      { id: "branch-opportunities", label: "Branch opportunity signals" },
       { id: "branches-comparison", label: "Previous-period comparison" }, { id: "branch-period-chart", label: "Branch current vs previous comparison chart" },
     ],
     trends: [
@@ -391,6 +392,44 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
     const missingCount = branch.reasons.find((item) => item.reason === "Not recorded")?.count ?? 0;
     return { ...branch, topReason, stockCount, priceCount, intentCount, missingCount };
   });
+  const branchOpportunityStats = branchStats.map((branch) => {
+    const reasons = branchReasonSummary.find((item) => item.id === branch.id);
+    const stockNoPurchase = reasons?.stockCount ?? 0;
+    const priceNoPurchase = reasons?.priceCount ?? 0;
+    const intentNoPurchase = reasons?.intentCount ?? 0;
+    const unrecordedReasons = reasons?.missingCount ?? 0;
+    const partialPurchaseStockGaps = analysisVisits.filter((visit) =>
+      visit.branch_id === branch.id && visit.outcome === "purchased" && visit.unavailable_item_requested
+    ).length;
+    const stockNoPurchaseRate = percent(stockNoPurchase, branch.noPurchase);
+    const priceNoPurchaseRate = percent(priceNoPurchase, branch.noPurchase);
+    const reasonCoverage = percent(branch.noPurchase - unrecordedReasons, branch.noPurchase);
+    const primarySignal = [
+      { key: "stock", label: "stock availability", count: stockNoPurchase },
+      { key: "price", label: "price concerns", count: priceNoPurchase },
+      { key: "intent", label: "customer intent", count: intentNoPurchase },
+      { key: "unrecorded", label: "unrecorded reasons", count: unrecordedReasons },
+    ].sort((a, b) => b.count - a.count)[0];
+    let action = "Continue monitoring this branch. The current records do not show a clear recurring barrier to prioritise.";
+    if (branch.total === 0) {
+      action = "No visits were recorded. Confirm whether the branch was open and whether visits were entered before drawing conclusions.";
+    } else if (branch.noPurchase === 0) {
+      action = "No no-purchase visits were recorded. Continue monitoring as more visits are captured.";
+    } else if (primarySignal?.key === "stock" && primarySignal.count > 0) {
+      action = `Review the unavailable-item reports for ${branch.name}. Check which requested items recur before making restocking decisions.`;
+    } else if (primarySignal?.key === "price" && primarySignal.count > 0) {
+      action = `Review the price concerns recorded at ${branch.name}. Check whether suitable lower-cost alternatives can be offered.`;
+    } else if (primarySignal?.key === "intent" && primarySignal.count > 0) {
+      action = `Review how enquiries are handled at ${branch.name}. Clear product information may help customers make informed decisions, but future purchases cannot be assumed.`;
+    } else if (primarySignal?.key === "unrecorded" && primarySignal.count > 0) {
+      action = `Improve reason capture at ${branch.name}. Staff should record why customers leave without buying whenever that information is available.`;
+    }
+    return {
+      ...branch, stockNoPurchase, priceNoPurchase, intentNoPurchase, unrecordedReasons,
+      partialPurchaseStockGaps, stockNoPurchaseRate, priceNoPurchaseRate, reasonCoverage,
+      primarySignal, action,
+    };
+  });
   const busiestDayBranchStats = busiestDay
     ? analysisBranches.map((branch) => ({
         ...branch,
@@ -436,6 +475,14 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
           ? `${topBranch.name} had the highest purchase rate among branches with at least ${MIN_BRANCH_SAMPLE} recorded visits. ${topBranch.purchases} of ${topBranch.resolved} visits resulted in purchases, giving a purchase rate of ${topBranch.conversion}%.`
           : `No branch reached ${MIN_BRANCH_SAMPLE} recorded visits, so the report cannot confidently identify a branch with the strongest purchase rate.`
       ];
+  const branchOpportunityInsights = branchOpportunityStats.length === 0 || branchOpportunityStats.every((item) => item.total === 0)
+    ? ["No visits were recorded in this period. Branch opportunity signals cannot be compared yet."]
+    : branchOpportunityStats.filter((item) => item.total > 0).map((item) => {
+        const sampleNote = item.total < MIN_BRANCH_SAMPLE
+          ? ` This branch has a limited sample of ${item.total} visits, so treat the pattern as an early signal.`
+          : "";
+        return `${item.name}: ${item.noPurchase} of ${item.total} visits ended without a purchase. ${item.stockNoPurchase} were linked to unavailable items (${item.stockNoPurchaseRate}% of no-purchase visits), ${item.priceNoPurchase} to price concerns (${item.priceNoPurchaseRate}%), and ${item.partialPurchaseStockGaps} purchases were also flagged with a stock gap. ${item.action}${sampleNote}`;
+      });
   const branchDynamicInsights = branchStats.length === 0 || branchStats.every((item) => item.total === 0)
     ? ["No visits were recorded at any branch in this reporting period. There is no branch activity to compare."]
     : branchStats.filter((branch) => branch.total > 0).map((branch) => {
@@ -635,6 +682,17 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
         line("Lowest active branch conversion", lowestConversionBranch ? lowestConversionBranch.name + " · " + lowestConversionBranch.conversion + "%" : "No data");
         line("Most no-purchase visits", mostNoPurchaseBranch ? mostNoPurchaseBranch.name + " · " + mostNoPurchaseBranch.noPurchase : "No data");
         line("Most unavailable-item requests", mostUnavailableBranch ? mostUnavailableBranch.name + " · " + mostUnavailableBranch.unavailable : "No data");
+      }
+      if (isVisible("branch-opportunities")) {
+        section("Branch opportunity signals");
+        branchOpportunityStats.forEach(item => {
+          line(item.name + " · no-purchase visits", item.noPurchase + " of " + item.total);
+          line("Stock-related no-purchases", item.stockNoPurchase + " (" + item.stockNoPurchaseRate + "% of no-purchase visits)");
+          line("Price-related no-purchases", item.priceNoPurchase + " (" + item.priceNoPurchaseRate + "% of no-purchase visits)");
+          line("Purchases with stock gaps", String(item.partialPurchaseStockGaps));
+          line("Reason capture coverage", item.reasonCoverage + "% · " + item.unrecordedReasons + " not recorded");
+          note(item.action + (item.total > 0 && item.total < MIN_BRANCH_SAMPLE ? " Limited sample. Treat this as an early signal." : ""));
+        });
       }
       if (isVisible("branch-recording")) {
         section("Branch recording activity");
@@ -871,6 +929,25 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
             <div><strong>{mostNoPurchaseBranch ? mostNoPurchaseBranch.name + " · " + mostNoPurchaseBranch.noPurchase : "No data"}</strong><span>Most no-purchase visits</span></div>
             <div><strong>{mostUnavailableBranch ? mostUnavailableBranch.name + " · " + mostUnavailableBranch.unavailable : "No data"}</strong><span>Most unavailable-item requests</span></div>
           </div>
+          <section hidden={!isVisible("branch-opportunities")} className="analytics-subpanel analytics-branch-opportunities">
+            <h3><TrendingUp size={16} /> Branch opportunity signals</h3>
+            <p className="analytics-help">Each branch is assessed using its recorded no-purchase reasons and visits flagged for unavailable items. Percentages use that branch's no-purchase visits as the denominator. These are operational signals, not confirmed lost revenue or proof of future demand.</p>
+            {branchOpportunityStats.every((item) => item.total === 0)
+              ? <p className="corrections-empty">No branch visits are available for this reporting period.</p>
+              : <div className="analytics-branch-opportunity-grid">{branchOpportunityStats.filter((item) => item.total > 0).map((item) => (
+                <article className="analytics-branch-opportunity-card" key={item.id}>
+                  <div className="analytics-row-label"><strong>{item.name}</strong><span>{item.noPurchase} / {item.total} no purchase</span></div>
+                  <div className="analytics-branch-opportunity-metrics">
+                    <div><strong>{item.stockNoPurchase}</strong><span>Stock-related no-purchases</span><small>{item.stockNoPurchaseRate}% of no-purchase visits</small></div>
+                    <div><strong>{item.priceNoPurchase}</strong><span>Price-related no-purchases</span><small>{item.priceNoPurchaseRate}% of no-purchase visits</small></div>
+                    <div><strong>{item.partialPurchaseStockGaps}</strong><span>Purchases with stock gaps</span><small>Possible incomplete baskets</small></div>
+                    <div><strong>{item.reasonCoverage}%</strong><span>Reason capture coverage</span><small>{item.unrecordedReasons} reasons not recorded</small></div>
+                  </div>
+                  <p>{item.action}</p>
+                  {item.total < MIN_BRANCH_SAMPLE && <small className="analytics-help">Limited sample: {item.total} visits. Treat as an early signal.</small>}
+                </article>
+              ))}</div>}
+          </section>
           <section hidden={!isVisible("branch-recording")} className="analytics-subpanel analytics-recording-panel">
             <h3><CalendarDays size={16} /> Branch recording activity</h3>
             <p className="analytics-help">Shows completed calendar days with at least one saved visit. A day without records may mean the branch was closed or that visits weren't entered, so this is a recording-coverage signal rather than proof of opening hours or staff attendance.</p>
