@@ -760,7 +760,7 @@ export default function UnavailableItems({ branches, profile, userId, activeBran
     addWrapped("Use repeated product reports and branch patterns as prompts to check current stock records, purchasing history and supplier lead times. Report counts represent customer visits and product reports, not units of demand.");
     addWrapped("This report reflects the current Management Snapshot filters. Product names are grouped only by case-insensitive matching and whitespace normalisation. Similar names, strengths and formulations may still appear separately.");
     addWrapped("Resolution-time metrics include only reports moved into Resolved after reliable timestamp tracking was introduced. Existing resolved reports have no reconstructed resolution time and are excluded from the median.");
-    addWrapped("Recommendations should be confirmed against inventory balances and sales data. This report does not calculate lost revenue or recommended order quantities.");
+    addWrapped("This report uses Footlytics records only. It does not connect to or import data from the pharmacy sales or inventory platform. Any separate check against live stock or sales records is a manual management step outside Footlytics. This report does not calculate lost revenue or recommended order quantities.");
 
     const pageCount = doc.getNumberOfPages();
     for (let page = 1; page <= pageCount; page += 1) {
