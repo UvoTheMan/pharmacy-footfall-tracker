@@ -273,3 +273,16 @@
 .analytics-sales-opportunity-card>p{margin:0;color:#53685a;font-size:11px;line-height:1.5}
 .analytics-sales-opportunity-card .analytics-sales-action{padding-top:7px;border-top:1px solid #e8eee8;color:#286746;font-weight:650}
 @media(max-width:600px){.analytics-sales-opportunity-grid{grid-template-columns:1fr}}
+
+
+/* Phase 5C: branch-level opportunity signals. */
+.analytics-branch-opportunities{margin:0 0 15px}
+.analytics-branch-opportunity-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px;margin-top:14px}
+.analytics-branch-opportunity-card{display:grid;align-content:start;gap:11px;min-width:0;padding:14px;border:1px solid #e3ebe4;border-radius:11px;background:#fbfdfb}
+.analytics-branch-opportunity-card>p{margin:0;color:#286746;font-size:11px;line-height:1.5}
+.analytics-branch-opportunity-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.analytics-branch-opportunity-metrics>div{display:grid;gap:3px;min-width:0;padding:9px;border-radius:8px;background:#f0f5f0}
+.analytics-branch-opportunity-metrics strong{color:#234c36;font-size:19px;font-variant-numeric:tabular-nums}
+.analytics-branch-opportunity-metrics span{color:#53685a;font-size:10px;line-height:1.35}
+.analytics-branch-opportunity-metrics small{color:#829086;font-size:9px;line-height:1.35}
+@media(max-width:650px){.analytics-branch-opportunity-grid{grid-template-columns:1fr}}
