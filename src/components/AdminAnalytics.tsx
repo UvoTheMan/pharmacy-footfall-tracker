@@ -490,6 +490,46 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
     const peak = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
     return { ...branch, peakHour: peak ? busyHourStats[peak[0]] : undefined, peakCount: peak?.[1] ?? 0 };
   }).filter((branch) => branch.peakCount > 0);
+  const operationalPatternStats = branchStats.map((branch) => {
+    const visits = analysisVisits.filter((visit) => visit.branch_id === branch.id);
+    const activeDays = new Set(visits.map((visit) => visit.visit_date)).size;
+    const noPurchaseVisits = visits.filter((visit) => visit.outcome === "not_purchased");
+    const categories = [
+      { id: "stock", label: "Stock availability", reasons: ["Item unavailable", "Preferred brand unavailable"] },
+      { id: "price", label: "Price concerns", reasons: ["Price too high"] },
+      { id: "customer-intent", label: "Customer intent", reasons: ["Only enquiring", "Will buy later", "Customer changed mind"] },
+      { id: "unrecorded", label: "Reasons not recorded", reasons: ["Not recorded"] },
+    ].map((category) => {
+      const matching = noPurchaseVisits.filter((visit) =>
+        category.reasons.includes(visit.reason?.trim() || "Not recorded")
+      );
+      const days = new Set(matching.map((visit) => visit.visit_date)).size;
+      return {
+        ...category,
+        visits: matching.length,
+        days,
+        status: days >= 2 && matching.length >= 2
+          ? "Recurring in recorded activity"
+          : matching.length > 0
+            ? "Limited evidence"
+            : "No recorded instances",
+      };
+    }).filter((item) => item.visits > 0);
+    const partialVisits = visits.filter((visit) => visit.outcome === "purchased" && visit.unavailable_item_requested);
+    const partialDays = new Set(partialVisits.map((visit) => visit.visit_date)).size;
+    return {
+      ...branch,
+      activeDays,
+      categories,
+      partialPurchaseStockGaps: partialVisits.length,
+      partialPurchaseStockGapDays: partialDays,
+      partialPurchaseStatus: partialDays >= 2 && partialVisits.length >= 2
+        ? "Recurring in recorded activity"
+        : partialVisits.length > 0
+          ? "Limited evidence"
+          : "No recorded instances",
+    };
+  }).filter((branch) => branch.total > 0);
   const overviewDynamicInsights = analysisVisits.length === 0
     ? ["No visits were recorded in this date range for the selected branch scope. There is not enough information to describe purchasing or customer activity yet."]
     : [
@@ -689,6 +729,22 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
       if (isVisible("weekday")) { section("Average visits by weekday"); bars(weekdayStats.map(day => ({label:day.label + " · " + day.occurrences + " days",value:Number(day.average.toFixed(1))}))); }
       if (isVisible("branch-snapshot")) { section("Branch snapshot"); bars(branchStats.map(item => ({label:item.name + " · " + item.conversion + "% conversion",value:item.total}))); }
       if (isVisible("insights")) { section("Quick insights"); line("Purchase conversion", conversion + "%"); line("No-purchase rate", noPurchaseRate + "%"); line("No-purchase share of all visits", noPurchaseShare + "%"); }
+      section("Recurring operational patterns");
+      line("Method", "A reason is labelled recurring only when it appears on at least two distinct recorded days. This is descriptive, not statistical proof.");
+      operationalPatternStats.forEach((branch) => {
+        line(branch.name, branch.total + " visits across " + branch.activeDays + " recorded days");
+        branch.categories.forEach((pattern) => {
+          line(pattern.label, pattern.visits + " no-purchase visits across " + pattern.days + " days · " + pattern.status);
+        });
+        line("Purchases with stock gaps", branch.partialPurchaseStockGaps + " visits across " + branch.partialPurchaseStockGapDays + " days · " + branch.partialPurchaseStatus);
+        note(branch.categories.some((item) => item.id === "stock" && item.days >= 2)
+          ? "Management action: review unavailable-item reports at " + branch.name + " and check whether stock barriers recur across separate days."
+          : branch.categories.some((item) => item.id === "price" && item.days >= 2)
+            ? "Management action: review price concerns at " + branch.name + " across the reported days and consider suitable alternatives."
+            : branch.categories.some((item) => item.id === "unrecorded")
+              ? "Management action: improve reason capture at " + branch.name + "."
+              : "Management action: continue monitoring. Current records do not establish a repeated issue across multiple days.");
+      });
       if (isVisible("sales-opportunities")) {
         section("Sales opportunity signals");
         line("Stock-related no-purchase visits", stockRelatedNoPurchase + " / " + noPurchaseVisits.length);
@@ -920,6 +976,37 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
                 <p className="analytics-help">Review thresholds are initial operational settings, not validated statistical significance limits. A change can reflect recording gaps, operating conditions or genuine customer behaviour.</p>
               </>
             )}
+          </section>
+          <section className="analytics-subpanel analytics-branch-opportunities">
+            <h3><TrendingUp size={16} /> Recurring operational patterns</h3>
+            <p className="analytics-help">Patterns are based on no-purchase reasons recorded on separate calendar days. A pattern appearing on two or more days is labelled recurring in recorded activity. This is a descriptive signal, not proof of a persistent cause. Partial-purchase stock gaps are shown separately.</p>
+            {operationalPatternStats.length === 0
+              ? <p className="corrections-empty">No branch visits are available for pattern analysis in this period.</p>
+              : <div className="analytics-branch-opportunity-grid">{operationalPatternStats.map((branch) => (
+                <article className="analytics-branch-opportunity-card" key={branch.id}>
+                  <div className="analytics-row-label"><strong>{branch.name}</strong><span>{branch.total} visits · {branch.activeDays} recorded days</span></div>
+                  {branch.categories.length === 0
+                    ? <p className="analytics-help">No no-purchase reasons were recorded for this branch in the selected period.</p>
+                    : branch.categories.map((pattern) => (
+                      <div className="analytics-pattern-row" key={pattern.id}>
+                        <div className="analytics-row-label"><strong>{pattern.label}</strong><span>{pattern.visits} visits · {pattern.days} days</span></div>
+                        <small>{pattern.status}</small>
+                      </div>
+                    ))}
+                  <div className="analytics-pattern-row">
+                    <div className="analytics-row-label"><strong>Purchases with stock gaps</strong><span>{branch.partialPurchaseStockGaps} visits · {branch.partialPurchaseStockGapDays} days</span></div>
+                    <small>{branch.partialPurchaseStatus}. These visits included a purchase and an unavailable-item flag.</small>
+                  </div>
+                  <p>{branch.categories.some((item) => item.id === "stock" && item.days >= 2)
+                    ? `Management action: review the unavailable-item reports at ${branch.name} and check whether the same stock barriers are appearing across different days.`
+                    : branch.categories.some((item) => item.id === "price" && item.days >= 2)
+                      ? `Management action: review the price concerns recorded at ${branch.name} across the reported days and check whether suitable alternatives can be offered.`
+                      : branch.categories.some((item) => item.id === "unrecorded")
+                        ? `Management action: improve reason capture at ${branch.name} so recurring causes can be assessed more reliably.`
+                        : `Management action: continue recording visits at ${branch.name}. The current data does not establish a repeated issue across multiple days.`}</p>
+                </article>
+              ))}</div>}
+            <p className="analytics-help">The selected date and branch filters apply. A day without saved visits is treated as missing recording activity, not proof that a branch was closed. Product names are not used to recommend restocking.</p>
           </section>
           <section hidden={!isVisible("sales-opportunities")} className="analytics-subpanel analytics-sales-opportunities">
             <h3><TrendingUp size={16} /> Sales opportunity signals</h3>
