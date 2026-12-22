@@ -307,3 +307,21 @@
 .analytics-monitoring-branches>article>small{color:#819087;font-size:10px;line-height:1.45}
 .analytics-monitoring-branches>article>.analytics-monitoring-review{color:#986128;font-weight:700}
 @media(max-width:600px){.analytics-monitoring-summary{grid-template-columns:1fr}.analytics-monitoring-summary>article{grid-template-columns:1fr}}
+
+
+/* Phase 6C: branch-aware management alerts. */
+.analytics-management-alerts{margin:0 0 16px}
+.analytics-management-alerts>h3{display:flex;align-items:center;gap:8px}
+.analytics-alert-count{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:#edf3ee;color:#315b40;font-size:10px;font-weight:800}
+.analytics-alert-list{display:grid;gap:9px;margin-top:13px}
+.analytics-alert-card{display:grid;gap:7px;min-width:0;padding:12px 13px;border:1px solid #e5ebe6;border-left:4px solid #829287;border-radius:10px;background:#fff}
+.analytics-alert-card.analytics-alert-action{border-left-color:#c56b42;background:#fffaf7}
+.analytics-alert-card.analytics-alert-review{border-left-color:#c49a45;background:#fffdf7}
+.analytics-alert-card.analytics-alert-monitor{border-left-color:#6d8caa;background:#f9fbfd}
+.analytics-alert-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.analytics-alert-heading>span{color:#65766a;font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:.04em}
+.analytics-alert-heading>strong{color:#31513b;font-size:10px}
+.analytics-alert-card h4{margin:0;color:#294b35;font-size:13px;line-height:1.35}
+.analytics-alert-card p{margin:0;color:#596b5e;font-size:11px;line-height:1.5}
+.analytics-alert-card>small{color:#6e7f73;font-size:10px;line-height:1.5}
+.analytics-alert-empty{margin:12px 0 0;padding:12px;border:1px solid #e4ece5;border-radius:9px;background:#f9fcf9;color:#607265;font-size:11px;line-height:1.5}
