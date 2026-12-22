@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BarChart3, CalendarDays, Clock3, FileDown, Files, GitCompare, RefreshCw, Search, TrendingUp, Users } from "lucide-react";
+import { AlertTriangle, BarChart3, CalendarDays, Clock3, FileDown, Files, GitCompare, RefreshCw, Search, TrendingUp, Users } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import "./AdminAnalytics.css";
 import AnalyticsPieChart from "./AnalyticsPieChart";
@@ -20,6 +20,7 @@ type Visit = {
   unavailable_item_requested: boolean;
 };
 type AnalysisTab = "overview" | "branches" | "trends" | "reasons";
+type PendingAlertItem = { id: string; branch_id: string; reported_on: string; status: "pending" | "reviewed" | "resolved" };
 
 const REASON_GROUPS = [
   { id: "stock", label: "Stock", action: "Review stock levels, reorder points and suitable alternatives.", reasons: ["Item unavailable", "Preferred brand unavailable"] },
@@ -104,6 +105,7 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
   }));
   const [selectedBranchId, setSelectedBranchId] = useState("all");
   const [visits, setVisits] = useState<Visit[]>([]);
+  const [pendingAlertItems, setPendingAlertItems] = useState<PendingAlertItem[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [loadedRange, setLoadedRange] = useState("");
@@ -159,6 +161,13 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
       rows.push(...page);
       if (page.length < 1000) break;
     }
+    const pendingResult = await supabase
+      .from("unavailable_items")
+      .select("id,branch_id,reported_on,status")
+      .eq("status", "pending")
+      .gte("reported_on", startDate)
+      .lte("reported_on", analysisEndDate);
+    setPendingAlertItems(pendingResult.error ? null : (pendingResult.data ?? []) as PendingAlertItem[]);
     setVisits(rows);
     setLoadedRange(`${startDate} to ${analysisEndDate}`);
     setLoading(false);
@@ -530,6 +539,49 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
           : "No recorded instances",
     };
   }).filter((branch) => branch.total > 0);
+
+  const managementAlerts = useMemo(() => {
+    const alerts: { id: string; branch: string; level: "action" | "review" | "monitor"; title: string; detail: string; action: string }[] = [];
+    const branchName = new Map(branches.map((branch) => [branch.id, branch.name]));
+    if (pendingAlertItems === null) {
+      alerts.push({ id: "pending-unavailable", branch: selectedBranchId === "all" ? "All selected branches" : branchName.get(selectedBranchId) ?? "Selected branch", level: "monitor", title: "Unavailable-item backlog could not be checked", detail: "The pending-item status query failed. Other analytics alerts remain available.", action: "Refresh the report and check the unavailable-item review screen." });
+    } else {
+      const scopedPending = pendingAlertItems.filter((item) => selectedBranchId === "all" || item.branch_id === selectedBranchId);
+      const todayKey = dateKey(new Date());
+      const overdueByBranch = new Map<string, number>();
+      scopedPending.forEach((item) => {
+        const age = Math.floor((Date.parse(todayKey + "T12:00:00Z") - Date.parse(item.reported_on + "T12:00:00Z")) / 86400000);
+        if (age > 7) overdueByBranch.set(item.branch_id, (overdueByBranch.get(item.branch_id) ?? 0) + 1);
+      });
+      overdueByBranch.forEach((count, branchId) => alerts.push({
+        id: "pending-" + branchId, branch: branchName.get(branchId) ?? "Branch",
+        level: "action", title: count + " pending unavailable-item " + (count === 1 ? "report" : "reports") + " older than 7 days",
+        detail: "These reports are still marked pending in the selected reporting period.",
+        action: "Review the outstanding reports and update their status where appropriate.",
+      }));
+    }
+    operationalPatternStats.forEach((branch) => {
+      branch.categories.filter((pattern) => pattern.days >= 2 && pattern.visits >= 2 && (pattern.id === "stock" || pattern.id === "price")).forEach((pattern) => alerts.push({
+        id: "pattern-" + branch.id + "-" + pattern.id, branch: branch.name, level: "review",
+        title: "Recurring " + pattern.label.toLowerCase() + " signal",
+        detail: pattern.visits + " no-purchase visits were recorded across " + pattern.days + " separate days in this branch.",
+        action: pattern.id === "stock" ? "Review the unavailable-item reports for this branch." : "Review the recorded price concerns and available alternatives.",
+      }));
+      if (branch.partialPurchaseStockGaps >= 2 && branch.partialPurchaseStockGapDays >= 2) alerts.push({
+        id: "partial-" + branch.id, branch: branch.name, level: "review", title: "Repeated purchases with stock gaps",
+        detail: branch.partialPurchaseStockGaps + " purchases included an unavailable-item flag across " + branch.partialPurchaseStockGapDays + " days.",
+        action: "Review which requested items were unavailable during otherwise completed purchases.",
+      });
+    });
+    if (previousPeriodComplete) historicalBranchMonitoring.filter((item) => item.needsReview).forEach((item) => alerts.push({
+      id: "history-" + item.id, branch: item.name, level: "monitor", title: "Historical performance changed",
+      detail: [item.volumeReview ? "Visit volume changed by " + (item.visitChange! > 0 ? "+" : "") + item.visitChange + "%" : "", item.conversionReview ? "Conversion changed by " + (item.conversionDelta > 0 ? "+" : "") + item.conversionDelta + " percentage points" : ""].filter(Boolean).join(". ") + ".",
+      action: "Check recording coverage and branch operating context before deciding what action to take.",
+    }));
+    const rank = { action: 0, review: 1, monitor: 2 };
+    return alerts.sort((a, b) => rank[a.level] - rank[b.level] || a.branch.localeCompare(b.branch));
+  }, [pendingAlertItems, selectedBranchId, branches, operationalPatternStats, previousPeriodComplete, historicalBranchMonitoring]);
+
   const overviewDynamicInsights = analysisVisits.length === 0
     ? ["No visits were recorded in this date range for the selected branch scope. There is not enough information to describe purchasing or customer activity yet."]
     : [
@@ -729,6 +781,14 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
       if (isVisible("weekday")) { section("Average visits by weekday"); bars(weekdayStats.map(day => ({label:day.label + " · " + day.occurrences + " days",value:Number(day.average.toFixed(1))}))); }
       if (isVisible("branch-snapshot")) { section("Branch snapshot"); bars(branchStats.map(item => ({label:item.name + " · " + item.conversion + "% conversion",value:item.total}))); }
       if (isVisible("insights")) { section("Quick insights"); line("Purchase conversion", conversion + "%"); line("No-purchase rate", noPurchaseRate + "%"); line("No-purchase share of all visits", noPurchaseShare + "%"); }
+      section("Management alerts");
+      line("Alert scope", "Alerts use the selected date range and branch filter. Pending reports older than seven days are action prompts. Recurring patterns and historical changes are review prompts, not proof of cause.");
+      if (managementAlerts.length === 0) line("Status", "No management alerts met the current evidence thresholds for this selection.");
+      managementAlerts.forEach((alert) => {
+        line(alert.level.toUpperCase() + " · " + alert.branch, alert.title);
+        line("Evidence", alert.detail);
+        note("Suggested action: " + alert.action);
+      });
       section("Recurring operational patterns");
       line("Method", "A reason is labelled recurring only when it appears on at least two distinct recorded days. This is descriptive, not statistical proof.");
       operationalPatternStats.forEach((branch) => {
@@ -976,6 +1036,21 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
                 <p className="analytics-help">Review thresholds are initial operational settings, not validated statistical significance limits. A change can reflect recording gaps, operating conditions or genuine customer behaviour.</p>
               </>
             )}
+          </section>
+          <section className="analytics-subpanel analytics-management-alerts">
+            <h3><AlertTriangle size={16} /> Management alerts <span className="analytics-alert-count">{managementAlerts.length}</span></h3>
+            <p className="analytics-help">Prioritised prompts from the selected Footlytics records. Action prompts identify overdue pending reports. Review and monitoring prompts need human judgement and do not prove a cause.</p>
+            {managementAlerts.length === 0
+              ? <p className="analytics-alert-empty">No alerts met the current evidence thresholds for this date range and branch selection.</p>
+              : <div className="analytics-alert-list">{managementAlerts.map((alert) => (
+                <article className={"analytics-alert-card analytics-alert-" + alert.level} key={alert.id}>
+                  <div className="analytics-alert-heading"><span>{alert.level === "action" ? "Action needed" : alert.level === "review" ? "Review suggested" : "Monitor"}</span><strong>{alert.branch}</strong></div>
+                  <h4>{alert.title}</h4>
+                  <p>{alert.detail}</p>
+                  <small>Suggested next step: {alert.action}</small>
+                </article>
+              ))}</div>}
+            <p className="analytics-help">Pending-item alerts cover reports created within the selected date range. The seven-day threshold is an operational prompt, not a service-level agreement. No external sales or inventory data is used.</p>
           </section>
           <section className="analytics-subpanel analytics-branch-opportunities">
             <h3><TrendingUp size={16} /> Recurring operational patterns</h3>
