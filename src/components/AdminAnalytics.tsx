@@ -582,6 +582,27 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
     return alerts.sort((a, b) => rank[a.level] - rank[b.level] || a.branch.localeCompare(b.branch));
   }, [pendingAlertItems, selectedBranchId, branches, operationalPatternStats, previousPeriodComplete, historicalBranchMonitoring]);
 
+  const managementAlertRollup = useMemo(() => {
+    const grouped = new Map<string, typeof managementAlerts>();
+    managementAlerts.forEach((alert) => {
+      const items = grouped.get(alert.branch) ?? [];
+      items.push(alert);
+      grouped.set(alert.branch, items);
+    });
+    return Array.from(grouped.entries()).map(([branch, alerts]) => ({
+      branch,
+      alerts,
+      actionCount: alerts.filter((alert) => alert.level === "action").length,
+      reviewCount: alerts.filter((alert) => alert.level === "review").length,
+      monitorCount: alerts.filter((alert) => alert.level === "monitor").length,
+    }));
+  }, [managementAlerts]);
+  const managementAlertCounts = {
+    action: managementAlerts.filter((alert) => alert.level === "action").length,
+    review: managementAlerts.filter((alert) => alert.level === "review").length,
+    monitor: managementAlerts.filter((alert) => alert.level === "monitor").length,
+  };
+
   const overviewDynamicInsights = analysisVisits.length === 0
     ? ["No visits were recorded in this date range for the selected branch scope. There is not enough information to describe purchasing or customer activity yet."]
     : [
@@ -781,13 +802,19 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
       if (isVisible("weekday")) { section("Average visits by weekday"); bars(weekdayStats.map(day => ({label:day.label + " · " + day.occurrences + " days",value:Number(day.average.toFixed(1))}))); }
       if (isVisible("branch-snapshot")) { section("Branch snapshot"); bars(branchStats.map(item => ({label:item.name + " · " + item.conversion + "% conversion",value:item.total}))); }
       if (isVisible("insights")) { section("Quick insights"); line("Purchase conversion", conversion + "%"); line("No-purchase rate", noPurchaseRate + "%"); line("No-purchase share of all visits", noPurchaseShare + "%"); }
-      section("Management alerts");
+      section("Management alerts rollup");
       line("Alert scope", "Alerts use the selected date range and branch filter. Pending reports older than seven days are action prompts. Recurring patterns and historical changes are review prompts, not proof of cause.");
-      if (managementAlerts.length === 0) line("Status", "No management alerts met the current evidence thresholds for this selection.");
-      managementAlerts.forEach((alert) => {
-        line(alert.level.toUpperCase() + " · " + alert.branch, alert.title);
-        line("Evidence", alert.detail);
-        note("Suggested action: " + alert.action);
+      line("Total alerts", String(managementAlerts.length));
+      line("Action needed · Review suggested · Monitor", managementAlertCounts.action + " · " + managementAlertCounts.review + " · " + managementAlertCounts.monitor);
+      if (managementAlertRollup.length === 0) line("Status", "No management alerts met the current evidence thresholds for this selection.");
+      managementAlertRollup.forEach((group) => {
+        section(group.branch + " · " + group.alerts.length + " alerts");
+        line("Alert levels", group.actionCount + " action · " + group.reviewCount + " review · " + group.monitorCount + " monitor");
+        group.alerts.forEach((alert) => {
+          line(alert.level.toUpperCase(), alert.title);
+          line("Evidence", alert.detail);
+          note("Suggested action: " + alert.action);
+        });
       });
       section("Recurring operational patterns");
       line("Method", "A reason is labelled recurring only when it appears on at least two distinct recorded days. This is descriptive, not statistical proof.");
@@ -1039,18 +1066,44 @@ export default function AdminAnalytics({ branches }: { branches: Branch[] }) {
           </section>
           <section className="analytics-subpanel analytics-management-alerts">
             <h3><AlertTriangle size={16} /> Management alerts <span className="analytics-alert-count">{managementAlerts.length}</span></h3>
-            <p className="analytics-help">Prioritised prompts from the selected Footlytics records. Action prompts identify overdue pending reports. Review and monitoring prompts need human judgement and do not prove a cause.</p>
+            <p className="analytics-help">A consolidated view of prompts from the selected Footlytics records. Expand the rollup, then open a branch to review its alerts and suggested actions.</p>
             {managementAlerts.length === 0
               ? <p className="analytics-alert-empty">No alerts met the current evidence thresholds for this date range and branch selection.</p>
-              : <div className="analytics-alert-list">{managementAlerts.map((alert) => (
-                <article className={"analytics-alert-card analytics-alert-" + alert.level} key={alert.id}>
-                  <div className="analytics-alert-heading"><span>{alert.level === "action" ? "Action needed" : alert.level === "review" ? "Review suggested" : "Monitor"}</span><strong>{alert.branch}</strong></div>
-                  <h4>{alert.title}</h4>
-                  <p>{alert.detail}</p>
-                  <small>Suggested next step: {alert.action}</small>
-                </article>
-              ))}</div>}
-            <p className="analytics-help">Pending-item alerts cover reports created within the selected date range. The seven-day threshold is an operational prompt, not a service-level agreement. No external sales or inventory data is used.</p>
+              : <details className="analytics-alert-rollup">
+                  <summary className="analytics-alert-rollup-summary">
+                    <span><strong>{managementAlerts.length} alerts across {managementAlertRollup.length} {managementAlertRollup.length === 1 ? "branch or group" : "branches or groups"}</strong><small>Expand to view branch-level details</small></span>
+                    <span className="analytics-alert-rollup-counts">
+                      <span className="analytics-alert-level-action">{managementAlertCounts.action} action</span>
+                      <span className="analytics-alert-level-review">{managementAlertCounts.review} review</span>
+                      <span className="analytics-alert-level-monitor">{managementAlertCounts.monitor} monitor</span>
+                    </span>
+                  </summary>
+                  <div className="analytics-alert-branch-list">
+                    {managementAlertRollup.map((group) => (
+                      <details className="analytics-alert-branch" key={group.branch}>
+                        <summary>
+                          <span><strong>{group.branch}</strong><small>{group.alerts.length} {group.alerts.length === 1 ? "alert" : "alerts"}</small></span>
+                          <span className="analytics-alert-rollup-counts">
+                            {group.actionCount > 0 && <span className="analytics-alert-level-action">{group.actionCount} action</span>}
+                            {group.reviewCount > 0 && <span className="analytics-alert-level-review">{group.reviewCount} review</span>}
+                            {group.monitorCount > 0 && <span className="analytics-alert-level-monitor">{group.monitorCount} monitor</span>}
+                          </span>
+                        </summary>
+                        <div className="analytics-alert-list">
+                          {group.alerts.map((alert) => (
+                            <article className={"analytics-alert-card analytics-alert-" + alert.level} key={alert.id}>
+                              <div className="analytics-alert-heading"><span>{alert.level === "action" ? "Action needed" : alert.level === "review" ? "Review suggested" : "Monitor"}</span></div>
+                              <h4>{alert.title}</h4>
+                              <p>{alert.detail}</p>
+                              <small>Suggested next step: {alert.action}</small>
+                            </article>
+                          ))}
+                        </div>
+                      </details>
+                    ))}
+                  </div>
+                </details>}
+            <p className="analytics-help">Pending-item alerts cover reports created within the selected date range. The seven-day threshold is an operational prompt, not a service-level agreement. Review and monitoring prompts require human judgement and do not prove a cause. No external sales or inventory data is used.</p>
           </section>
           <section className="analytics-subpanel analytics-branch-opportunities">
             <h3><TrendingUp size={16} /> Recurring operational patterns</h3>
