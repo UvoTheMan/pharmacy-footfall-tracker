@@ -288,7 +288,11 @@
 @media(max-width:650px){.analytics-branch-opportunity-grid{grid-template-columns:1fr}}
 
 
-/* Phase 6A: historical performance monitoring. */
+/* Phase 6B: recurring operational pattern rows. */
+.analytics-pattern-row{display:grid;gap:3px;padding:8px 0;border-top:1px solid #e8eee9}
+.analytics-pattern-row .analytics-row-label{gap:8px}
+.analytics-pattern-row>small{color:#718276;font-size:10px;line-height:1.4}
+\n/* Phase 6A: historical performance monitoring. */
 .analytics-historical-monitoring{margin:0 0 16px}
 .analytics-monitoring-status{margin:12px 0 0;padding:12px;border:1px solid #e8e5d8;border-radius:9px;background:#fffdf5;color:#6e6242;font-size:11px;line-height:1.5}
 .analytics-monitoring-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:14px 0}
